@@ -119,7 +119,7 @@ export class WaveSystem {
   /** One enemy at `x`: from the top edge, or bursting in at `y` (the tutorial's shield-bearer). */
   spawnOne(type: Enemy['type'], x: number, y?: number, opts?: SpawnOptions): Enemy {
     const e = this.freeEnemy();
-    e.spawn(type, x, 1, y, opts);
+    e.spawn(type, x, this.hpScale, y, opts);
     return e;
   }
 

@@ -5,7 +5,7 @@ import { ERAS } from '../../data/eras';
 import { FINISHERS } from '../../data/finishers';
 import { LIBRARY_LAMP_COUNT, SAMANID_DECOR } from '../../data/lamps';
 import { BossBrain } from '../bossBrain';
-import { LampBank, LIBRARY, SnuffClock, WardWindow, lampOnRay } from '../libraryRules';
+import { LampBank, LIBRARY, SnuffClock, WardWindow, lampOnRay, wardReply } from '../libraryRules';
 
 describe('LampBank', () => {
   it('starts with every lamp lit and snuffs/relights one at a time', () => {
@@ -85,6 +85,21 @@ describe('lampOnRay', () => {
     const d = { x: 700 - 300, y: 900 - 1650 };
     const len = Math.hypot(d.x, d.y);
     expect(lampOnRay(300, 1650, d.x / len, d.y / len, [lamp, near])).toBe(1);
+  });
+});
+
+describe('wardReply', () => {
+  it('stops plain arrows, lets golden ones through, and has fire open the heart', () => {
+    expect(wardReply(false, false, false)).toBe('blocked');
+    expect(wardReply(true, false, false)).toBe('pass');
+    // While the ink heart is open, ordinary arrows get past the barrier too.
+    expect(wardReply(false, false, true)).toBe('pass');
+    // A fire arrow bursts on the ward and burns the parchment open.
+    expect(wardReply(false, true, false)).toBe('burn');
+    // Once open, a fire arrow flies through to refresh the window on his body.
+    expect(wardReply(false, true, true)).toBe('pass');
+    // A burning golden arrow is never spent on the ward.
+    expect(wardReply(true, true, false)).toBe('pass');
   });
 });
 

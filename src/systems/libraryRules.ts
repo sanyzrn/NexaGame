@@ -152,6 +152,21 @@ export class SnuffClock {
   }
 }
 
+/** What the Library's ward does to an incoming arrow. */
+export type WardReply = 'blocked' | 'pass' | 'burn';
+
+/**
+ * The Book-Burning Div's barrier: plain arrows die on it, golden arrows break through, and a fire
+ * arrow burns the parchment off his ink heart ('burn') — after which every arrow may pass until
+ * the window closes. Pure, so the rule stays in one place and is unit tested.
+ */
+export function wardReply(crit: boolean, fire: boolean, weakOpen: boolean): WardReply {
+  // A burning golden arrow is strong enough to cross the ward and burn the heart on his body.
+  if (fire) return weakOpen || crit ? 'pass' : 'burn';
+  if (crit || weakOpen) return 'pass';
+  return 'blocked';
+}
+
 /**
  * The lamp an arrow/aim line would cross first, or -1. Uses the same geometry as the arrow's fire
  * zones, so the flare the player sees is exactly the shot that would catch fire.

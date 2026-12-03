@@ -1,6 +1,7 @@
 import './styles.css';
 import Phaser from 'phaser';
 import { COLORS, DESIGN_H, DESIGN_W } from './config/display';
+import { BlessingScene } from './scenes/BlessingScene';
 import { BootScene } from './scenes/BootScene';
 import { GameScene } from './scenes/GameScene';
 import { HudScene } from './scenes/HudScene';
@@ -81,7 +82,7 @@ async function start(): Promise<void> {
     render: { antialias: true, powerPreference: 'high-performance' },
     disableContextMenu: true,
     banner: false,
-    scene: [BootScene, PreloadScene, GameScene, HudScene, TitleScene, ResultScene, CardScene, PauseScene, TimeJumpScene, EraSelectScene],
+    scene: [BootScene, PreloadScene, GameScene, HudScene, TitleScene, ResultScene, CardScene, PauseScene, TimeJumpScene, EraSelectScene, BlessingScene],
   });
   // The canvas's first frame replaces the DOM splash; from here the game owns the screen.
   game.events.once(Phaser.Core.Events.READY, () => {

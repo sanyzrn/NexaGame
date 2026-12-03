@@ -12,7 +12,8 @@ let nextPotId = 700001;
 
 /**
  * A kettle-pot standing on the arena floor. One arrow breaks it — and the arrow flies on
- * ('pass'), so a pot never shields an enemy. What spills out was rolled when the run started.
+ * ('break'), so a pot never shields an enemy but the shot still counts as a hit. What spills out
+ * was rolled when the run started.
  */
 export class Pot implements Target {
   readonly id = nextPotId++;
@@ -54,6 +55,6 @@ export class Pot implements Target {
     this.shadow.setVisible(false);
     void BALANCE.pots.hp; // tuning hook: pots could take more than one hit later
     this.onBreak(this, this.x, this.y - 30);
-    return 'pass';
+    return 'break';
   }
 }

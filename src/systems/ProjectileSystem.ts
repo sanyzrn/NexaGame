@@ -39,8 +39,13 @@ export interface LockOn {
   weak: boolean;
 }
 
-/** pass: the arrow went through without stopping (a barrier letting a golden arrow by). */
-export type HitOutcome = 'hit' | 'kill' | 'blocked' | 'pass';
+/**
+ * pass: the arrow went through without stopping (a barrier letting a golden arrow by).
+ * break: the target shattered and the arrow flies on — it still counts as a hit (a pot).
+ * burn: the arrow spent itself burning the Library's ward open — it counts as a hit (the combo
+ * climbs) but stops there, unlike 'break'.
+ */
+export type HitOutcome = 'hit' | 'kill' | 'blocked' | 'pass' | 'break' | 'burn';
 
 export interface Point {
   x: number;
@@ -353,13 +358,13 @@ export class ProjectileSystem {
         const h = this.hit;
         h.damage = a.damage; h.crit = a.crit; h.fire = a.fire; h.x = a.x; h.y = a.y; h.dirX = a.dx; h.dirY = a.fromAbove ? Math.abs(a.dy) : a.dy; h.bounces = a.bounces;
         const outcome = target.receiveArrow(h);
-        if (outcome === 'hit' || outcome === 'kill') a.hits++;
+        if (outcome === 'hit' || outcome === 'kill' || outcome === 'break' || outcome === 'burn') a.hits++;
         if (outcome === 'kill') a.kills++;
         h.target = target;
         h.outcome = outcome;
         this.onHit.emit(h);
-        if (outcome === 'pass') continue;
-        if (outcome === 'blocked') this.deflect(a);
+        if (outcome === 'pass' || outcome === 'break') continue;
+        if (outcome === 'blocked' || outcome === 'burn') this.deflect(a);
         else if (target.solid) this.finish(a, 'target', false);
         // The feather arrow flies through small fry on its way to the boss.
         else if (a.feather) continue;

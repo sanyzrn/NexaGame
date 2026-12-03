@@ -93,6 +93,10 @@ export class MockGameService implements GameService {
   async joinGroup(): Promise<GroupSession> {
     // Syncs the roster (real team or demo line-up) before the run's simulated session starts.
     await this.getGroup();
+    // Each run faces a whole Div: a group left at 0 by earlier runs starts full again, and the
+    // feed does not carry last run's activities into this one.
+    this.group.hp = this.group.hpMax;
+    this.group.recent.length = 0;
     return new MockGroupSession(this.group);
   }
 

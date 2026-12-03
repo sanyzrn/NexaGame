@@ -639,7 +639,7 @@ export class HudScene extends Phaser.Scene {
   }
 
   private openMenu(): void {
-    if (this.ended || this.cameras.main.alpha < 0.5 || this.scene.isActive('Pause') || !this.sys.isActive()) return;
+    if (this.ended || this.cameras.main.alpha < 0.5 || this.scene.isActive('Pause') || this.scene.isActive('Blessing') || !this.sys.isActive()) return;
     this.scene.launch('Pause');
   }
 }

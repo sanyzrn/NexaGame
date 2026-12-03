@@ -10,6 +10,7 @@ import { FEEL } from '../config/feel';
 import { ARENA } from '../data/arena';
 import { HERO, PILLAR } from '../data/entities';
 import { SAMANID_DECOR } from '../data/lamps';
+import { BLESSINGS, pickBlessings, type BlessingKind } from '../data/blessings';
 import { FINISHERS } from '../data/finishers';
 import { Moments } from '../data/moments';
 import { combineMods, type EraDef } from '../data/eras';
@@ -33,6 +34,7 @@ import { Hazards } from '../systems/Hazards';
 import { Pickups } from '../systems/Pickups';
 import { ProjectileSystem, type ArrowEndEvent, type HitEvent, type Point, type Target } from '../systems/ProjectileSystem';
 import { setFireMul } from '../entities/Enemy';
+import type { SfxName } from '../systems/Audio';
 import { Simorgh } from '../systems/Simorgh';
 import { TeamFinisher } from '../systems/TeamFinisher';
 import { TimeCtl } from '../systems/TimeCtl';
@@ -59,6 +61,16 @@ import type { ResultData } from './ResultScene';
 
 /** The raised top line during the boss fight: arrows fly past the wall to him (and fade in the sky). */
 const FIGHT_TOP = 40;
+
+/** The little fanfare each blessing plays as it lands. */
+const BLESSING_SFX: Record<BlessingKind, SfxName> = {
+  heart: 'heartFill',
+  quiver: 'triple',
+  power: 'golden',
+  flame: 'fireHit',
+  fortune: 'pip',
+  feather: 'featherChime',
+};
 
 interface Flight {
   t: number;
@@ -172,6 +184,8 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
   private powerGainMul = 1;
   private flameBowStreak: number = BALANCE.surprises.flameBow.goldenStreak;
   private bonusScore = 0;
+  /** Blessings chosen between waves this run (a blessing is never offered twice). */
+  private readonly blessingsTaken: BlessingKind[] = [];
 
   constructor() {
     super('Game');
@@ -203,6 +217,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.powerGainMul = 1;
     this.flameBowStreak = BALANCE.surprises.flameBow.goldenStreak;
     this.bonusScore = 0;
+    this.blessingsTaken.length = 0;
     // Phaser reuses this scene object on restart: per-run caches must start empty, or arrows
     // would test against the previous run's (destroyed) enemies and pots.
     this.targets.length = 0;
@@ -517,6 +532,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       this.happenings.waveStarted(w.index);
       this.maybeGoldenImp();
     });
+    this.waves.onWaveCleared.add((w) => this.offerBlessing(w));
     this.waves.onAllCleared.add(() => this.time.delayedCall(1200, () => this.startBossIntro()));
     this.wireBoss();
 
@@ -825,14 +841,16 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.debug.update(realMs);
   }
 
+  /**
+   * The arrow's world, rebuilt on every query: enemies and hazards are pooled, so one can be
+   * replaced inside a frame without the array length changing. Rebuilding into the same array also
+   * keeps the per-step allocation small.
+   */
   private allTargets(): readonly Target[] {
-    const e = this.waves.enemies;
-    const n = e.length + this.pots.length + this.hazards.count + 2;
-    if (this.targets.length !== n) {
-      this.targets.length = 0;
-      this.targets.push(...e, ...this.pots, ...this.hazards.targets(), this.boss.barrierTarget, this.boss.target);
-    }
-    return this.targets;
+    const t = this.targets;
+    t.length = 0;
+    t.push(...this.waves.enemies, ...this.pots, ...this.hazards.targets(), this.boss.barrierTarget, this.boss.target);
+    return t;
   }
 
   // ---------------------------------------------------------------- boss
@@ -1040,8 +1058,12 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     const fx = this.fx;
     const boss = this.boss;
 
-    // A pot breaks itself and lets the arrow fly on — nothing else to do.
-    if (e.target instanceof Pot) return;
+    // A pot breaks itself and lets the arrow fly on: it still counts as a hit (the combo climbs),
+    // and its own break effect/loot is handled by potBreak.
+    if (e.target instanceof Pot) {
+      this.setCombo(this.combo + 1);
+      return;
+    }
     // Rocks and boulders: sparks and (for the big ones) the intercept handled its own fanfare.
     if (this.hazards.owns(e.target)) {
       fx.hitSparks(e.x, e.y, e.crit, 0xd8d8e0);
@@ -1054,7 +1076,17 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     }
 
     if (e.target === boss.barrierTarget) {
-      if (e.outcome === 'blocked') {
+      if (e.outcome === 'burn') {
+        // The flame bursts on the ward and burns the parchment off his ink heart: the Library's
+        // whole loop (fire → open heart → an arrow through the gem) starts here. It counts as a
+        // hit (see HitOutcome), so opening the heart never breaks the combo.
+        this.ward?.ignite();
+        this.setCombo(this.combo + 1);
+        fx.flameLick(e.x, e.y);
+        fx.hitSparks(e.x, e.y, true, FEEL.fire.arrowTint);
+        audio.play('fireHit');
+        haptics.play('medium');
+      } else if (e.outcome === 'blocked') {
         // Uncharged arrows bounce off the ward.
         fx.clang(e.x, e.y);
         fx.shake('hit');
@@ -1397,6 +1429,60 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     services.audio.play('wave');
   }
 
+  /**
+   * Between two waves the world holds still and three blessings are laid out (BlessingScene pauses
+   * the run). Never after the last wave: the White Div rises there. A run never repeats a blessing.
+   */
+  private offerBlessing(w: WaveInfo): void {
+    if (this.mode !== 'play' || this.tutorial || this.testRun || this.ended || this.defeated || this.reachedBoss) return;
+    if (w.index >= w.total - 1) return;
+    const pool = BLESSINGS.filter((b) => !this.blessingsTaken.includes(b.kind));
+    if (pool.length === 0) return;
+    this.scene.launch('Blessing', {
+      blessings: pickBlessings(pool, 3),
+      onPick: (kind: BlessingKind) => this.takeBlessing(kind),
+    });
+  }
+
+  /** The chosen blessing lands as the run resumes behind it. */
+  private takeBlessing(kind: BlessingKind): void {
+    const b = BLESSINGS.find((x) => x.kind === kind);
+    if (!b || this.blessingsTaken.includes(kind)) return;
+    this.blessingsTaken.push(kind);
+    switch (kind) {
+      case 'heart':
+        if (this.hearts < services.settings.difficulty.hearts) {
+          this.hearts++;
+          this.hud.setHearts(this.hearts);
+        } else {
+          this.bonusScore += 250;
+        }
+        break;
+      case 'quiver':
+        this.tripleShots = Math.min(BALANCE.triple.max, this.tripleShots + BALANCE.triple.charges);
+        this.hud.setTriple(this.tripleShots);
+        break;
+      case 'power':
+        this.meter.fill();
+        this.hud.powerSpark(this.hero.bowX, this.hero.bowY);
+        break;
+      case 'flame':
+        this.hero.flameBow(BALANCE.surprises.flameBow.ms * 2);
+        break;
+      case 'fortune':
+        this.bonusScore += 600;
+        this.fx.coinBurst(this.hero.bowX, this.hero.bowY - 60, 18);
+        break;
+      case 'feather':
+        this.hero.setFeather(true);
+        this.fx.goldenBurst(this.hero.bowX, this.hero.bowY);
+        break;
+    }
+    services.audio.play(BLESSING_SFX[kind]);
+    this.hud.showToast(`برکت: ${b.name}`, b.line);
+    this.surprises.call(b.name, DESIGN_W / 2, 620, ['#fff6d8', '#ffd24a', '#c98a24'], 58);
+  }
+
   // ---------------------------------------------------------------- enemy hooks
 
   spawned(e: Enemy): void {
@@ -1695,10 +1781,10 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.fx.hitSparks(e.hitX, e.hitY, false, e.color);
     this.feedGroup(e.hitX, e.hitY, damage, false, outcome === 'kill');
     if (outcome === 'kill') {
-      this.kills++;
-      this.fx.swirl(e.bodyX, e.bodyY, FEEL.particles.deathSmoke, 30);
-      this.fx.sparkles(e.bodyX, e.bodyY);
-      services.audio.play('kill');
+      // A quake kill owes everything an arrow kill does: the golden imp's capture and elite drops
+      // must not quietly disappear just because the power landed the last blow.
+      this.gainPower('kill', e.hitX, e.hitY);
+      this.creditEnemyKill(e);
     }
   }
 
@@ -1843,15 +1929,21 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     if (scoreMul !== 1) stats.score = Math.round(stats.score * scoreMul);
     if (!this.testRun) {
       try {
-        const res = await services.game.submitRun({
+        const submitted = services.game.submitRun({
           score: stats.score, bestCombo: stats.bestCombo, crits: stats.goldenShots, shots: stats.shots, kills: stats.kills,
           damage: stats.groupDamage, stars: stats.stars, durationMs: Math.round(this.runMs), won,
         });
-        isNewBest = res.isNewBest;
+        // A slow or stalled network must never eat the Result screen: the run is local, the
+        // submit is a bonus. Four seconds, then the screen opens without the best-score flag.
+        const timeout = new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 4000));
+        const res = await Promise.race([submitted, timeout]);
+        if (res) isNewBest = res.isNewBest;
       } catch (err) {
         console.warn('[run] submit failed', err);
       }
     }
+    // The player may have left (or restarted) while the submit was in flight.
+    if (!this.sys.isActive()) return;
     const members = (group?.members ?? []).map((m) => ({ name: m.name, color: avatarColor(m), avatar: avatarTex(this, m) }));
     const data: ResultData = {
       stats,

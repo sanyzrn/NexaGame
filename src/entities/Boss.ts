@@ -11,7 +11,7 @@ import { FINISHERS } from '../data/finishers';
 import { BendSprite, type Point } from '../render/BendSprite';
 import { services } from '../services';
 import { BossBrain, type BossEvent } from '../systems/bossBrain';
-import { LIBRARY, WardWindow } from '../systems/libraryRules';
+import { LIBRARY, WardWindow, wardReply } from '../systems/libraryRules';
 import type { ArrowHit, HitOutcome, LockOn, Target } from '../systems/ProjectileSystem';
 import type { TimeCtl } from '../systems/TimeCtl';
 import { bump, easeInExpo, easeInOutSine, easeOutBack, easeOutCubic, Spring } from '../utils/ease';
@@ -251,8 +251,8 @@ export class Boss {
       get hitX() { return self.zonePoint('body', scratch).x; },
       get hitY() { return self.zonePoint('body', scratch).y; },
       get hitR() { return B.armor.radius; },
-      blocks: (_dx: number, _dy: number, crit: boolean) => !crit,
-      passes: (crit: boolean) => crit,
+      blocks: (_dx: number, _dy: number, crit: boolean) => !crit && !self.weak.isOpen,
+      passes: (crit: boolean) => crit || self.weak.isOpen,
       receiveArrow: (hit: ArrowHit) => self.onBarrierArrow(hit),
     };
 
@@ -738,11 +738,17 @@ export class Boss {
   }
 
   private onBarrierArrow(hit: ArrowHit): HitOutcome {
-    if (!hit.crit) {
-      this.onBarrier.emit({ kind: 'chip', x: hit.x, y: hit.y });
-      return 'blocked';
-    }
+    const reply = wardReply(hit.crit, hit.fire === true, this.weak.isOpen);
     // A golden arrow breaks through: one plate of the ward goes.
+    if (hit.crit) this.chipPlate();
+    this.onBarrier.emit({ kind: 'chip', x: hit.x, y: hit.y });
+    // The rule's reply is the outcome: 'burn' opens the ink heart and still counts as an arrow hit,
+    // so the flame that starts the Library's loop never breaks the player's combo.
+    return reply;
+  }
+
+  /** One carved plate of the ward flies off (a golden arrow through the barrier). */
+  private chipPlate(): void {
     for (let i = 0; i < PLATES; i++) {
       const k = (i + Math.floor(this.barrierSpin / (TAU / PLATES))) % PLATES;
       if (this.plateState[k] === 1) {
@@ -752,8 +758,6 @@ export class Boss {
         break;
       }
     }
-    this.onBarrier.emit({ kind: 'chip', x: hit.x, y: hit.y });
-    return 'pass';
   }
 
   private flinch(side: number): void {

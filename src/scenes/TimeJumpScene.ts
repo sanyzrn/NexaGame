@@ -23,6 +23,8 @@ export class TimeJumpScene extends Phaser.Scene {
   private from!: EraDef;
   private to!: EraDef;
   private done = false;
+  /** True only while the year counter rolls: a tap hurries it, never the later reveal. */
+  private counting = false;
   /** The new era's real art, fetched while the years roll. */
   private art: Promise<boolean> = Promise.resolve(true);
 
@@ -62,6 +64,7 @@ export class TimeJumpScene extends Phaser.Scene {
     }).setOrigin(0.5), ['#fffbe0', '#ffe07a', '#e8a030']);
 
     // Roll the years: an ease-in-out counter, a tick for every visible change of the leading digits.
+    this.counting = true;
     const k = { t: 0 };
     let lastShown = '';
     this.tweens.add({
@@ -75,6 +78,7 @@ export class TimeJumpScene extends Phaser.Scene {
         if (Math.random() < 0.35) services.audio.play('tick');
       },
       onComplete: () => {
+        this.counting = false;
         year.setText(this.to.year);
         services.audio.play('drum');
         services.haptics.play('heavy');
@@ -87,8 +91,8 @@ export class TimeJumpScene extends Phaser.Scene {
     });
 
     this.input.on(Phaser.Input.Events.POINTER_UP, () => {
-      if (this.done) return;
-      // Tap to hurry the counter along.
+      if (this.done || !this.counting) return;
+      // Tap to hurry the counter along (the reveal always plays at normal speed).
       this.tweens.timeScale = 3;
     });
   }

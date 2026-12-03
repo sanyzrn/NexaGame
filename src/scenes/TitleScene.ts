@@ -56,6 +56,8 @@ export class TitleScene extends Phaser.Scene {
   private topInset = 0;
   /** A team-invite card is open: «نبرد!» waits until it is answered. */
   private teamCardOpen = false;
+  /** A modal panel (the difficulty picker) owns the screen: Enter/Space must not start a run. */
+  private modalOpen = false;
 
   constructor() {
     super('Title');
@@ -70,6 +72,7 @@ export class TitleScene extends Phaser.Scene {
     this.topInset = top;
     this.chip = null;
     this.teamCardOpen = false;
+    this.modalOpen = false;
     this.schoolCards = [];
     this.eyeTaps = 0;
     this.eyeWoke = false;
@@ -396,6 +399,7 @@ export class TitleScene extends Phaser.Scene {
   /** The difficulty picker: four medallion rows on a parchment-rimmed panel over a dim veil. */
   private openDifficulty(): void {
     if (this.started) return;
+    this.modalOpen = true;
     services.audio.unlock();
     services.audio.play('ui');
     const cx = DESIGN_W / 2;
@@ -408,6 +412,7 @@ export class TitleScene extends Phaser.Scene {
     }).setOrigin(0.5));
     const parts: Phaser.GameObjects.GameObject[] = [veil, panel, title];
     const close = () => {
+      this.modalOpen = false;
       this.tweens.add({ targets: parts, alpha: 0, duration: 160, onComplete: () => parts.forEach((p) => p.destroy()) });
     };
     veil.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, close);
@@ -585,7 +590,7 @@ export class TitleScene extends Phaser.Scene {
   // ---------------------------------------------------------------- start
 
   private start(): void {
-    if (this.started || this.isTeamCardOpen() || this.scene.isActive('Eras')) return;
+    if (this.started || this.modalOpen || this.isTeamCardOpen() || this.scene.isActive('Eras')) return;
     this.started = true;
     services.audio.unlock();
     services.audio.play('battle');
