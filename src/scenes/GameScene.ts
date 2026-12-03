@@ -10,7 +10,7 @@ import { FEEL } from '../config/feel';
 import { ARENA } from '../data/arena';
 import { HERO, PILLAR } from '../data/entities';
 import { SAMANID_DECOR } from '../data/lamps';
-import { BLESSINGS, pickBlessings, type BlessingKind } from '../data/blessings';
+import { BLESSINGS, SYNERGIES, pickBlessings, quiverGain, synergiesFor, WASTE_SCORE, type BlessingKind, type SynergyId } from '../data/blessings';
 import { FINISHERS } from '../data/finishers';
 import { Moments } from '../data/moments';
 import { combineMods, type EraDef } from '../data/eras';
@@ -70,6 +70,13 @@ const BLESSING_SFX: Record<BlessingKind, SfxName> = {
   flame: 'fireHit',
   fortune: 'pip',
   feather: 'featherChime',
+  heavy: 'slam',
+  pierce: 'intercept',
+  bounce: 'bounce',
+  ward: 'barrierUp',
+  steady: 'ui',
+  eagleEye: 'golden',
+  reroll: 'whoosh',
 };
 
 interface Flight {
@@ -186,6 +193,16 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
   private bonusScore = 0;
   /** Blessings chosen between waves this run (a blessing is never offered twice). */
   private readonly blessingsTaken: BlessingKind[] = [];
+  /** Run-wide boons the blessings grant (stacked for the rest of the run, not per shot). */
+  private arrowDamageMul = 1;
+  private extraPierce = 0;
+  private steady = false;
+  private blessingPowerMul = 1;
+  private blessingRerolls = 1;
+  /** Blessing offers still to come after the current one (a reroll card is dead on the last). */
+  private blessingOffersLeft = 0;
+  /** Named synergies woken this run (both halves of their pair are held). */
+  private readonly synergies: SynergyId[] = [];
 
   constructor() {
     super('Game');
@@ -218,6 +235,13 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.flameBowStreak = BALANCE.surprises.flameBow.goldenStreak;
     this.bonusScore = 0;
     this.blessingsTaken.length = 0;
+    this.arrowDamageMul = 1;
+    this.extraPierce = 0;
+    this.steady = false;
+    this.blessingPowerMul = 1;
+    this.blessingRerolls = 1;
+    this.blessingOffersLeft = 0;
+    this.synergies.length = 0;
     // Phaser reuses this scene object on restart: per-run caches must start empty, or arrows
     // would test against the previous run's (destroyed) enemies and pots.
     this.targets.length = 0;
@@ -485,13 +509,19 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       this.shots++;
       if (e.shot.crit || this.hero.feathered) this.goldenShots++;
       this.trackGoldenStreak(e.shot.crit);
+      // The run's blessings bend every arrow: heavier heads, one more body pierced.
+      if (this.arrowDamageMul !== 1) e.shot.damage = Math.max(1, Math.round(e.shot.damage * this.arrowDamageMul));
+      if (this.extraPierce) e.shot.pierce += this.extraPierce;
       if (this.hero.feathered) {
         // The Simorgh's feather: a guided golden arrow, straight for the gem.
         const shot = shotFor({ charge: 1, phase: 'golden' });
+        if (this.arrowDamageMul !== 1) shot.damage = Math.max(1, Math.round(shot.damage * this.arrowDamageMul));
+        if (this.extraPierce) shot.pierce += this.extraPierce;
         this.hero.release(true);
         this.aimView.guided = false;
         this.projectiles.fire(launch.x, launch.y, e.dirX, e.dirY, shot, {
           feather: true,
+          fire: this.hero.flaming || this.hasSynergy('arash'),
           homing: () => (this.boss.brain.fighting ? this.boss.gemPoint(this.tmp) : null),
         });
         audio.play('featherChime');
@@ -500,8 +530,10 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
         const burning = this.hero.flaming;
         if (this.tripleShots > 0) {
           // سه‌تیر: a fan of three — the centre arrow keeps its charge, the sides are supporting fire.
+          // «تیرِ اژدها» (quiver + flame) makes the whole fan burn, not just the centre arrow.
           this.tripleShots--;
           this.hud.setTriple(this.tripleShots);
+          const fanFire = burning || this.hasSynergy('dragon');
           const a0 = Math.atan2(e.dirY, e.dirX);
           const spread = Phaser.Math.DegToRad(BALANCE.triple.spreadDeg);
           for (const sign of [-1, 1] as const) {
@@ -509,9 +541,9 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
             this.projectiles.fire(launch.x, launch.y, Math.cos(a), Math.sin(a), {
               damage: Math.max(1, Math.round(e.shot.damage * BALANCE.triple.sideDamageMul)),
               crit: false, speed: e.shot.speed, pierce: 0,
-            }, { flame: burning, fire: burning });
+            }, { flame: fanFire, fire: fanFire });
           }
-          this.projectiles.fire(launch.x, launch.y, e.dirX, e.dirY, e.shot, { flame: burning, fire: burning });
+          this.projectiles.fire(launch.x, launch.y, e.dirX, e.dirY, e.shot, { flame: fanFire, fire: fanFire });
           audio.play('triple', 0.7);
         } else {
           this.projectiles.fire(launch.x, launch.y, e.dirX, e.dirY, e.shot, { flame: burning, fire: burning });
@@ -1438,9 +1470,14 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     if (w.index >= w.total - 1) return;
     const pool = BLESSINGS.filter((b) => !this.blessingsTaken.includes(b.kind));
     if (pool.length === 0) return;
+    // After the last offer there is no page left for a reroll to turn over.
+    this.blessingOffersLeft = Math.max(0, w.total - 2 - w.index);
     this.scene.launch('Blessing', {
+      pool,
       blessings: pickBlessings(pool, 3),
+      rerolls: this.blessingRerolls,
       onPick: (kind: BlessingKind) => this.takeBlessing(kind),
+      onReroll: () => { this.blessingRerolls = Math.max(0, this.blessingRerolls - 1); },
     });
   }
 
@@ -1455,16 +1492,25 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
           this.hearts++;
           this.hud.setHearts(this.hearts);
         } else {
-          this.bonusScore += 250;
+          this.bonusScore += WASTE_SCORE.heart;
         }
         break;
-      case 'quiver':
-        this.tripleShots = Math.min(BALANCE.triple.max, this.tripleShots + BALANCE.triple.charges);
+      case 'quiver': {
+        // The quiver has a cap: whatever does not fit still pays score (never a wasted pick).
+        const g = quiverGain(this.tripleShots, BALANCE.triple.charges, BALANCE.triple.max);
+        this.tripleShots = g.next;
         this.hud.setTriple(this.tripleShots);
+        this.bonusScore += g.wasted * WASTE_SCORE.quiver;
         break;
+      }
       case 'power':
-        this.meter.fill();
-        this.hud.powerSpark(this.hero.bowX, this.hero.bowY);
+        // A full orb cannot take the fill: pay the score instead.
+        if (this.meter.full) {
+          this.bonusScore += WASTE_SCORE.power;
+        } else {
+          this.meter.fill();
+          this.hud.powerSpark(this.hero.bowX, this.hero.bowY);
+        }
         break;
       case 'flame':
         this.hero.flameBow(BALANCE.surprises.flameBow.ms * 2);
@@ -1474,13 +1520,52 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
         this.fx.coinBurst(this.hero.bowX, this.hero.bowY - 60, 18);
         break;
       case 'feather':
-        this.hero.setFeather(true);
-        this.fx.goldenBurst(this.hero.bowX, this.hero.bowY);
+        // The Simorgh's power may already have put a feather on the bow: pay instead of stacking.
+        if (this.hero.feathered) {
+          this.bonusScore += WASTE_SCORE.feather;
+        } else {
+          this.hero.setFeather(true);
+          this.fx.goldenBurst(this.hero.bowX, this.hero.bowY);
+        }
+        break;
+      case 'heavy':
+        this.arrowDamageMul *= 1.15;
+        break;
+      case 'pierce':
+        this.extraPierce += 1;
+        break;
+      case 'bounce':
+        this.projectiles.maxBounces += 1;
+        break;
+      case 'ward':
+        this.hero.ward(600000);
+        break;
+      case 'steady':
+        this.steady = true;
+        break;
+      case 'eagleEye':
+        this.blessingPowerMul *= 1.25;
+        break;
+      case 'reroll':
+        if (this.blessingOffersLeft > 0) this.blessingRerolls += 1;
+        else this.bonusScore += WASTE_SCORE.reroll;
         break;
     }
     services.audio.play(BLESSING_SFX[kind]);
     this.hud.showToast(`برکت: ${b.name}`, b.line);
     this.surprises.call(b.name, DESIGN_W / 2, 620, ['#fff6d8', '#ffd24a', '#c98a24'], 58);
+    // A completed pair wakes its named synergy, once per run.
+    for (const s of synergiesFor(this.blessingsTaken)) {
+      if (this.synergies.includes(s.id)) continue;
+      this.synergies.push(s.id);
+      this.hud.showToast(`سینرژی: ${s.name}`, s.line);
+      this.surprises.call(s.name, DESIGN_W / 2, 620, ['#e8fff8', '#7affd8', '#2a9a80'], 54);
+      services.audio.play('comboWord', 1.2);
+    }
+  }
+
+  private hasSynergy(id: SynergyId): boolean {
+    return this.synergies.includes(id);
   }
 
   // ---------------------------------------------------------------- enemy hooks
@@ -1642,6 +1727,12 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
   /** The bow is thrown off (a rock or boulder landed close): no aiming for a beat, never a heart. */
   private staggerBow(ms: number): void {
     if (this.defeated || this.won) return;
+    // «پایداری»: a rock can still shake the screen, but it no longer throws the bow off.
+    if (this.steady) {
+      this.fx.shake('hit');
+      services.audio.play('stagger', 0.5);
+      return;
+    }
     this.staggerLeft = Math.max(this.staggerLeft, ms);
     this.aim.cancel();
     this.aim.enabled = false;
@@ -1661,7 +1752,12 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
   private damageHero(): void {
     if (this.defeated || this.won || this.hero.invulnerable || this.finisher || this.flight || this.rescuing) return;
     if (this.hero.consumeWard()) {
-      // The Simorgh's ward turns the blow away.
+      // The Simorgh's ward turns the blow away; «جانِ سیمرغ» makes the burst restore a heart.
+      if (this.hasSynergy('simorgh') && this.hearts < services.settings.difficulty.hearts) {
+        this.hearts++;
+        this.hud.setHearts(this.hearts);
+        services.audio.play('heartFill');
+      }
       services.audio.play('barrierBreak');
       services.haptics.play('medium');
       this.fx.shake('hit');
@@ -1767,8 +1863,9 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     if (!this.powerAvailable) return;
     const gained = this.meter.add(kind);
     if (gained <= 0) return;
-    // The omen of the day may make every gain worth more.
-    if (this.powerGainMul !== 1) this.meter.addRaw(gained * (this.powerGainMul - 1));
+    // The omen of the day and «چشمِ عقاب» may make every gain worth more.
+    const mul = this.powerGainMul * this.blessingPowerMul;
+    if (mul !== 1) this.meter.addRaw(gained * (mul - 1));
     const p = this.toScreen(x, y);
     this.hud.powerSpark(p.x, p.y);
   }
@@ -1958,6 +2055,14 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       homa: this.homaBlessed,
       omen: this.omen ? { name: this.omen.name, line: this.omen.line } : null,
       moment: this.moments.bestMoment(),
+      blessings: this.blessingsTaken.flatMap((k) => {
+        const b = BLESSINGS.find((x) => x.kind === k);
+        return b ? [{ name: b.name, color: b.color }] : [];
+      }),
+      synergies: this.synergies.flatMap((id) => {
+        const s = SYNERGIES.find((x) => x.id === id);
+        return s ? [s.name] : [];
+      }),
       era: this.era,
       nextEra: won && !this.testRun ? this.openNextEra() : null,
       challenge: (() => {

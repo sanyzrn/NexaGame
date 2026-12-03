@@ -28,6 +28,10 @@ export interface HeroCardData {
   omen: { name: string; line: string } | null;
   /** The run's best moment (لحظهٔ برتر). */
   moment: string | null;
+  /** The build: the blessings carried this run. */
+  blessings: { name: string; color: number }[];
+  /** The named synergies the build woke. */
+  synergies: string[];
 }
 
 const W = 1080;
@@ -149,10 +153,30 @@ export async function renderHeroCard(scene: Phaser.Scene, d: HeroCardData): Prom
   ctx.font = `700 ${ls}px ${CALLIGRAPHY_FONT}`;
   while (ctx.measureText(d.epicLine).width > INNER.w - 70 && ls > 32) ctx.font = `700 ${(ls -= 2)}px ${CALLIGRAPHY_FONT}`;
   text(ctx, d.epicLine, 540, 692, `700 ${ls}px ${CALLIGRAPHY_FONT}`, CRIMSON);
-  // لحظهٔ برتر + فال لشکر — the run's story and the day's shared omen.
-  if (d.moment) text(ctx, `لحظهٔ برتر: ${d.moment}`, 540, 736, `700 26px ${FONT_FAMILY}`, '#9a6a20');
-  if (d.omen) text(ctx, `فال امروز: ${d.omen.name} — ${d.omen.line}`, 540, 772, `700 24px ${FONT_FAMILY}`, '#2a7a8a');
-  divider(ctx, 760 + (d.moment ? 34 : 0) + (d.omen ? 26 : 0), 560);
+  // لحظهٔ برتر + فال لشکر + برکت‌های راه — the run's story, the omen and the build.
+  let infoY = 736;
+  if (d.moment) {
+    text(ctx, `لحظهٔ برتر: ${d.moment}`, 540, infoY, `700 26px ${FONT_FAMILY}`, '#9a6a20');
+    infoY = 772;
+  }
+  if (d.omen) {
+    text(ctx, `فال امروز: ${d.omen.name} — ${d.omen.line}`, 540, infoY, `700 24px ${FONT_FAMILY}`, '#2a7a8a');
+    infoY = 806;
+  }
+  // One line for the whole build: the three blessings and any synergy they woke. Kept above the
+  // hero's bow (a second line down would run under it).
+  const buildBits: string[] = [];
+  if (d.blessings.length > 0) buildBits.push(`برکت‌های راه: ${d.blessings.map((b) => b.name).join(' · ')}`);
+  if (d.synergies.length > 0) buildBits.push(`سینرژی: ${d.synergies.join(' · ')}`);
+  if (buildBits.length > 0) {
+    const line = buildBits.join(' — ');
+    let bs = 24;
+    ctx.font = `700 ${bs}px ${FONT_FAMILY}`;
+    while (ctx.measureText(line).width > INNER.w - 60 && bs > 16) ctx.font = `700 ${(bs -= 1)}px ${FONT_FAMILY}`;
+    text(ctx, line, 540, infoY, `700 ${bs}px ${FONT_FAMILY}`, '#7a4a10');
+    infoY += 30;
+  }
+  divider(ctx, Math.max(760, infoY - 2), 560);
 
   // The hero in a gold halo, the group's banner planted beside him.
   const halo = ctx.createRadialGradient(540, 1010, 30, 540, 1010, 330);

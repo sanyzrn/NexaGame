@@ -152,6 +152,8 @@ export class ProjectileSystem {
 
   /** A wind across the arena (the omen of the day): arrows curve by this many deg/s. */
   driftDegPerSec = 0;
+  /** Ricochets one arrow may take («کمانِ رستم» raises it for the run). */
+  maxBounces = BALANCE.arrow.maxBounces;
   /** Brazier flames: an arrow passing within r of a flame centre catches fire. */
   fireZones: (() => readonly FireZone[] | null) | null = null;
 
@@ -372,7 +374,7 @@ export class ProjectileSystem {
         else this.finish(a, 'target', false);
       } else if (hasStatic) {
         const s = this.sh;
-        if (s.bounces && a.bounces < BALANCE.arrow.maxBounces) {
+        if (s.bounces && a.bounces < this.maxBounces) {
           const dot = a.dx * s.nx + a.dy * s.ny;
           a.dx -= 2 * dot * s.nx;
           a.dy -= 2 * dot * s.ny;

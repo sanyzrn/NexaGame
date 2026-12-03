@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { DESIGN_H, DESIGN_W, FONT_FAMILY } from '../config/display';
-import type { BlessingDef, BlessingKind } from '../data/blessings';
+import { CATEGORY_LABEL, RARITY_COLOR, RARITY_LABEL, pickBlessings, type BlessingDef, type BlessingKind } from '../data/blessings';
 import { services } from '../services';
 import { dimTex, dividerTex, gradientText, panelTex, shamsehTex } from '../ui/kit';
 
@@ -10,9 +10,16 @@ const ROW_W = 780;
 const ROW_H = 220;
 const ROW_GAP = 30;
 
+const hex = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
+
 export interface BlessingSceneData {
+  /** Every blessing still on the table this run (the reroll draws from it). */
+  pool?: readonly BlessingDef[];
   blessings: readonly BlessingDef[];
+  /** Rerolls left this run (the scene spends one and restarts itself with a fresh offer). */
+  rerolls?: number;
   onPick: (kind: BlessingKind) => void;
+  onReroll?: () => void;
 }
 
 /**
@@ -52,7 +59,10 @@ export class BlessingScene extends Phaser.Scene {
       fontFamily: FONT_FAMILY, fontSize: '78px', fontStyle: '900', rtl: true,
       stroke: '#2a1204', strokeThickness: 10, padding: { top: 20, bottom: 24, left: 20, right: 20 },
     }).setOrigin(0.5), ['#fffbe0', '#ffe07a', '#e8a030']);
-    const sub = this.add.text(0, -H / 2 + 176, 'یکی از سه برکت را برای ادامهٔ نبرد برگزین', {
+    const rerolls = data.rerolls ?? 0;
+    const sub = this.add.text(0, -H / 2 + 176, rerolls > 0
+      ? 'یکی از سه برکت را برگزین — یک ری‌رول داری'
+      : 'یکی از سه برکت را برای ادامهٔ نبرد برگزین', {
       fontFamily: FONT_FAMILY, fontSize: '30px', fontStyle: '900', color: '#b9c3e6', rtl: true,
     }).setOrigin(0.5);
     const rule = this.add.image(0, -H / 2 + 238, dividerTex(this, 640)).setScale(0, 1);
@@ -65,7 +75,7 @@ export class BlessingScene extends Phaser.Scene {
       rule,
     ];
 
-    const top = -190;
+    const top = -215;
     const rows: Phaser.GameObjects.Container[] = [];
     data.blessings.forEach((b, i) => {
       const row = this.buildRow(b, top + i * (ROW_H + ROW_GAP));
@@ -75,10 +85,23 @@ export class BlessingScene extends Phaser.Scene {
       parts.push(row);
     });
 
-    const hint = this.add.text(0, H / 2 - 76, 'برکت با تو می‌ماند تا پایان همین نبرد', {
+    const hint = this.add.text(0, H / 2 - 64, 'برکت با تو می‌ماند تا پایان همین نبرد', {
       fontFamily: FONT_FAMILY, fontSize: '26px', fontStyle: '700', color: '#9aa6cc', rtl: true,
     }).setOrigin(0.5).setAlpha(0);
 
+    const reroll = rerolls > 0
+      ? this.add.text(0, H / 2 - 118, `ری‌رول · ${rerolls}`, {
+        fontFamily: FONT_FAMILY, fontSize: '28px', fontStyle: '900', color: '#ffe07a', rtl: true,
+        backgroundColor: '#1c2c50', padding: { x: 26, y: 10 },
+      }).setOrigin(0.5).setAlpha(0).setInteractive({ useHandCursor: true })
+      : null;
+    if (reroll) {
+      reroll.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => this.reroll());
+      this.input.keyboard?.on('keydown-R', () => this.reroll());
+      this.tweens.add({ targets: reroll, alpha: 1, duration: 360, delay: 520 });
+    }
+
+    if (reroll) parts.push(reroll);
     this.panel = this.add.container(cx, cy, [...parts, hint]).setAlpha(0).setScale(0.9);
     this.tweens.add({ targets: this.dim, alpha: 1, duration: 220 });
     this.tweens.add({ targets: this.panel, alpha: 1, scale: 1, duration: 320, ease: 'Back.easeOut' });
@@ -113,8 +136,12 @@ export class BlessingScene extends Phaser.Scene {
       fontFamily: FONT_FAMILY, fontSize: '28px', fontStyle: '700', color: '#c8d2ee', rtl: true,
       align: 'right', wordWrap: { width: ROW_W - 300 },
     }).setOrigin(1, 0.5);
+    // Category and rarity at a glance: a small right-to-left tag on the free left edge.
+    const meta = this.add.text(-ROW_W / 2 + 36, -58, `${RARITY_LABEL[b.rarity]} · ${CATEGORY_LABEL[b.category]}`, {
+      fontFamily: FONT_FAMILY, fontSize: '22px', fontStyle: '900', color: hex(RARITY_COLOR[b.rarity]), rtl: true,
+    }).setOrigin(0, 0.5);
     const zone = this.add.zone(0, 0, ROW_W, ROW_H).setInteractive({ useHandCursor: true });
-    const row = this.add.container(0, y, [g, star, name, line, zone]);
+    const row = this.add.container(0, y, [g, star, name, line, meta, zone]);
 
     zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OVER, () => {
       if (this.closing) return;
@@ -128,6 +155,19 @@ export class BlessingScene extends Phaser.Scene {
     });
     zone.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => this.choose(b, row));
     return row;
+  }
+
+  /** One reroll per run: draw a fresh three from what is left and rebuild the page. */
+  private reroll(): void {
+    if (this.closing) return;
+    const p = this.payload;
+    if (!p.rerolls) return;
+    const pool = p.pool ?? p.blessings;
+    const shown = new Set(p.blessings.map((b) => b.kind));
+    const rest = pool.filter((b) => !shown.has(b.kind));
+    p.onReroll?.();
+    services.audio.play('whoosh');
+    this.scene.restart({ ...p, blessings: pickBlessings(rest.length >= 3 ? rest : pool, 3), rerolls: p.rerolls - 1 });
   }
 
   private choose(b: BlessingDef, row?: Phaser.GameObjects.Container): void {

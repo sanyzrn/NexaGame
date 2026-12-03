@@ -41,6 +41,10 @@ export interface ResultData {
   omen: { name: string; line: string } | null;
   /** The run's best moment («لحظهٔ برتر»), told back on the card and the share text. */
   moment: string | null;
+  /** The blessings carried this run (the build, shown on the Hero Card). */
+  blessings: { name: string; color: number }[];
+  /** The named synergies the build woke. */
+  synergies: string[];
   /** Opened from a friend's challenge link: their name and score to beat. */
   challenge: { name: string; score: number } | null;
   /** The era this run was fought in. */
@@ -493,6 +497,8 @@ export class ResultScene extends Phaser.Scene {
       homa: d.homa,
       omen: d.omen,
       moment: d.moment,
+      blessings: d.blessings,
+      synergies: d.synergies,
     };
     this.scene.launch('Card', { card: data, damage: d.stats.groupDamage });
   }
