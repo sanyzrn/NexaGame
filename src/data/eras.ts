@@ -143,6 +143,51 @@ const SAMANID_WAVES: readonly WaveDef[] = [
   ] },
 ];
 
+/**
+ * Ghaznavid waves — the war camp before Ghazni. The era's combat vocabulary is the barded line:
+ * iron plates turn plain arrows, so a golden arrow or a shot into an opening is the way through.
+ * The boss then turns that vocabulary into a single timing rule (the neck wind-up → open flank).
+ *
+ * 1. introduce: one barded shield alone, then soft targets to learn the golden release;
+ * 2. combine: the barded line with slingers reading from the gallery;
+ * 3. combine harder: barded shields, candle-bombers and wraiths — pick the opening;
+ * 4. test: the whole camp at once, elites included, tightest spawns of the era.
+ */
+const GHAZNAVID_WAVES: readonly WaveDef[] = [
+  // 1 — a single barded champion walks out; the rest is there to teach the golden release.
+  { spawns: [
+    { at: 0, type: 'shield', armored: true, x: 0.5 },
+    { at: 2800, type: 'imp', count: 3, every: 900, x: [0.22, 0.5, 0.78] },
+    { at: 6600, type: 'flyer', count: 2, every: 1000, x: [0.3, 0.7] },
+    { at: 9600, type: 'imp', count: 2, every: 800, x: [0.35, 0.65] },
+  ] },
+  // 2 — the barded line, with slingers keeping the player moving.
+  { spawns: [
+    { at: 0, type: 'slinger', count: 2, every: 1800, x: [0.2, 0.8] },
+    { at: 2400, type: 'shield', armored: true, count: 2, every: 3200, x: [0.36, 0.64] },
+    { at: 6400, type: 'imp', count: 4, every: 700, x: [0.2, 0.4, 0.6, 0.8] },
+    { at: 10000, type: 'flyer', count: 2, every: 900, x: [0.25, 0.75] },
+  ] },
+  // 3 — bombs between the plates: read which threat to spend the golden arrow on.
+  { spawns: [
+    { at: 0, type: 'bomber', x: 0.62 },
+    { at: 1800, type: 'shield', armored: true, count: 2, every: 3600, x: [0.3, 0.7] },
+    { at: 4800, type: 'wraith', count: 2, every: 2600, x: [0.42, 0.58] },
+    { at: 8200, type: 'slinger', count: 2, every: 2200, x: [0.18, 0.82] },
+    { at: 11400, type: 'flyer', count: 3, every: 800, x: [0.2, 0.8, 0.5] },
+  ] },
+  // 4 — the war camp: everything at once, a veteran champion, no breathing room.
+  { spawns: [
+    { at: 0, type: 'imp', count: 5, every: 650, x: [0.2, 0.35, 0.5, 0.65, 0.8] },
+    { at: 2400, type: 'shield', armored: true, x: 0.34 },
+    { at: 4200, type: 'bomber', count: 2, every: 3600, x: [0.68, 0.3] },
+    { at: 6600, type: 'shield', armored: true, x: 0.66, elite: 0.5 },
+    { at: 8400, type: 'wraith', count: 2, every: 2800, x: [0.25, 0.75] },
+    { at: 10600, type: 'flyer', count: 3, every: 850, x: [0.18, 0.5, 0.82] },
+    { at: 13400, type: 'slinger', count: 2, every: 2000, x: [0.22, 0.78] },
+  ] },
+];
+
 const sharedEra = (skin: string, id: string, name: string, year: string, yearNum: number, place: string, bossName: string, weapon: string, arrival: string, testTint: number): EraDef => ({
   id, name, year, yearNum, place, bossName, weapon, arrival,
   rule: 'نبرد آزمایشی با موج‌های مشترک',
@@ -226,7 +271,25 @@ export const ERAS: readonly EraDef[] = [
     waves: SAMANID_WAVES,
     playable: true,
   },
-  sharedEra('e5', 'ghaznavid', 'غزنوی', '۹۷۷ میلادی', 977, 'کاخ غزنین', 'فیل‌دیو جنگی', 'کمان فیل‌سوار', 'فردوسی شاهنامه را می‌سراید…', 0x8a6a3a),
+  {
+    id: 'ghaznavid',
+    name: 'غزنوی',
+    year: '۹۷۷ میلادی',
+    yearNum: 977,
+    place: 'کاخ غزنین',
+    bossName: 'فیل‌دیو جنگی',
+    weapon: 'کمان فیل‌سوار',
+    rule: 'زرهٔ پیل: تا گردنش باز نشود تیر کارگر نیست؛ به گردن بزن تا پهلو باز شود',
+    arrival: 'فردوسی شاهنامه را می‌سراید…',
+    skin: 'e5',
+    testTint: 0x8a6a3a,
+    grade: { top: '#f2d49a', mid: '#b08048', bottom: '#2e1a10', alpha: 0.18 },
+    mods: { scoreMul: 1.35 },
+    hpScale: 1.28,
+    bossHpScale: 1.3,
+    waves: GHAZNAVID_WAVES,
+    playable: true,
+  },
   sharedEra('e6', 'seljuk', 'سلجوقی', '۱۰۳۷ میلادی', 1037, 'کاروانسرای کویر', 'غول بیابان', 'تیر نفتی', 'کاروان‌ها در خطرند', 0xc8a040),
   sharedEra('e7', 'khwarazmian', 'خوارزمشاهی', '۱۰۷۷ میلادی', 1077, 'دروازهٔ گرگانج', 'دیو یخ‌زده', 'کمان استپ', 'باد سرد از شمال می‌وزد', 0x6aa0c8),
   sharedEra('e8', 'ilkhanate', 'ایلخانی', '۱۲۵۶ میلادی', 1256, 'رصدخانهٔ مراغه', 'دیو ستاره‌خوار', 'کمان رصدگر', 'خواجه نصیر ستاره‌ها را می‌شمارد…', 0x4a4aa0),

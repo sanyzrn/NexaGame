@@ -25,6 +25,7 @@ import { Atmosphere } from '../render/Atmosphere';
 import { services } from '../services';
 import { AimSystem } from '../systems/AimSystem';
 import { BookWard } from '../systems/BookWard';
+import type { ElephantPhase } from '../systems/elephantRules';
 import { LibraryLamps } from '../systems/LibraryLamps';
 import { AimView } from '../systems/AimView';
 import { ArenaCollider } from '../systems/ArenaCollider';
@@ -174,6 +175,8 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
   private era!: EraDef;
   private testRun = false;
   private armorTipShown = false;
+  /** The elephant's one-time hint, fired with its first wind-up. */
+  private elephantHintShown = false;
   /** The Library of Bukhara (Samanid era): its lamps and the Div's cold breath. */
   private library: LibraryLamps | null = null;
   private ward: BookWard | null = null;
@@ -253,6 +256,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.era = currentEra();
     this.testRun = isEraTestMode();
     this.armorTipShown = false;
+    this.elephantHintShown = false;
     const diff = services.settings.difficulty;
     this.rules = combineMods(combineMods(this.era.mods, this.omen?.mods), { enemySpeedMul: diff.enemySpeedMul, scoreMul: diff.scoreMul });
     applyEraArt(this, this.era);
@@ -567,6 +571,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.waves.onWaveCleared.add((w) => this.offerBlessing(w));
     this.waves.onAllCleared.add(() => this.time.delayedCall(1200, () => this.startBossIntro()));
     this.wireBoss();
+    this.exposeElephantForTests();
 
     this.events.on(Phaser.Scenes.Events.PAUSE, () => {
       this.aim.cancel();
@@ -1058,6 +1063,73 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       fx.shake('step');
     });
     boss.onFinisher.add(() => this.startFinisher());
+    boss.onElephant.add((phase) => this.onElephantPhase(phase));
+  }
+
+  /**
+   * فیل‌دیو جنگی's rhythm: the wind-up is the telegraph and the single hint; the charge drives into
+   * the wall; a missed charge drops rubble the player can shoot down; a neck hit crashes him and
+   * turns the flank to the player. The heavy camera work is what makes the charge feel like a boss.
+   */
+  private onElephantPhase(phase: ElephantPhase): void {
+    const { audio, haptics } = services;
+    const point = this.boss.gemPoint(this.tmp);
+    switch (phase) {
+      case 'windup':
+        audio.play('growl');
+        audio.play('drum', 0.7);
+        this.cameras.main.shake(240, 0.003, true);
+        this.fx.dustBurst(point.x, point.y + 200, 10);
+        this.fx.ring(point.x, point.y, 0xffd24a, 0.5, 3, 520);
+        if (!this.elephantHintShown) {
+          this.elephantHintShown = true;
+          this.hud.showToast('گردن پیل باز شد', 'تیر به گردن بزن تا به دیوار بکوبد');
+        }
+        break;
+      case 'charge':
+        audio.play('boulder', 1.1);
+        haptics.play('heavy');
+        this.timeCtl.hitStop(60);
+        this.cameras.main.shake(520, 0.011, true);
+        this.fx.ring(point.x, point.y, 0xffb060, 0.55, 4, 420);
+        break;
+      case 'crash':
+        audio.play('slam', 1.2);
+        audio.play('stun');
+        haptics.play('heavy');
+        this.timeCtl.hitStop(120);
+        this.cameras.main.shake(420, 0.01, true);
+        this.fx.critFlash();
+        this.fx.ring(point.x, point.y, 0xffe27a, 0.7, 5, 620);
+        this.fx.sparkleAt(point.x, point.y, 40);
+        break;
+      case 'reel': {
+        // The charge hit the wall without the neck: a short opening and falling rubble.
+        audio.play('slam', 0.7);
+        haptics.play('medium');
+        this.cameras.main.shake(320, 0.007, true);
+        this.fx.dustBurst(point.x, point.y + 120, 8);
+        const landingY = ARENA.hero.y - 70;
+        this.hazards.rock(ARENA.walls.left + 190, ARENA.spawnY - 60, this.hero.x - 130, landingY);
+        this.hazards.rock(ARENA.walls.right - 190, ARENA.spawnY - 60, this.hero.x + 130, landingY);
+        break;
+      }
+      case 'guard':
+        break;
+    }
+  }
+
+  /** Dev / `?qa=1`: the elephant cycle, so an automated smoke test can read the telegraph state. */
+  private exposeElephantForTests(): void {
+    if (!import.meta.env.DEV && !new URLSearchParams(window.location.search).has('qa')) return;
+    (window as unknown as { __elephant?: unknown }).__elephant = {
+      era: this.era.id,
+      phase: () => this.boss?.elephantPhase ?? 'guard',
+      open: () => this.boss?.elephantOpen ?? false,
+      flank: () => this.boss?.elephantFlank ?? false,
+      hintShown: () => this.elephantHintShown,
+      cycle: () => this.boss?.elephantCycle.phaseLeft ?? 0,
+    };
   }
 
   // ---------------------------------------------------------------- the library's lamps
@@ -1179,7 +1251,11 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     if (e.outcome === 'blocked') {
       if (t.armored && !this.armorTipShown) {
         this.armorTipShown = true;
-        this.hud.showToast('زرهٔ ساسانی', 'تا درخشش طلایی کمان نگه دار، بعد رها کن');
+        const ghaznavid = this.era.id === 'ghaznavid';
+        this.hud.showToast(
+          ghaznavid ? 'سپر آهنین' : 'زرهٔ ساسانی',
+          ghaznavid ? 'تیر طلایی از آن می‌گذرد' : 'تا درخشش طلایی کمان نگه دار، بعد رها کن',
+        );
       }
       fx.clang(t.shieldX, t.shieldY);
       fx.shake('hit');

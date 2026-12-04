@@ -6,11 +6,12 @@ import { BALANCE } from '../config/balance';
 import { DEPTH } from '../config/display';
 import { FEEL } from '../config/feel';
 import { ARENA } from '../data/arena';
-import { BOSS, ZAHHAK, type BossPoseDef } from '../data/entities';
+import { BOSS, GHAZNAVID, ZAHHAK, type BossPoseDef } from '../data/entities';
 import { FINISHERS } from '../data/finishers';
 import { BendSprite, type Point } from '../render/BendSprite';
 import { services } from '../services';
 import { BossBrain, type BossEvent } from '../systems/bossBrain';
+import { ELEPHANT, ElephantCycle, type ElephantPhase } from '../systems/elephantRules';
 import { LIBRARY, WardWindow, wardReply } from '../systems/libraryRules';
 import type { ArrowHit, HitOutcome, LockOn, Target } from '../systems/ProjectileSystem';
 import type { TimeCtl } from '../systems/TimeCtl';
@@ -18,7 +19,7 @@ import { bump, easeInExpo, easeInOutSine, easeOutBack, easeOutCubic, Spring } fr
 import { Signal } from '../utils/Signal';
 
 type Rect = { x: number; y: number; w: number; h: number };
-type Action = 'none' | 'roar' | 'summon' | 'stumble' | 'shakeOff' | 'hurl';
+type Action = 'none' | 'roar' | 'summon' | 'stumble' | 'shakeOff' | 'hurl' | 'charge';
 
 const TAU = Math.PI * 2;
 const DEG = Math.PI / 180;
@@ -55,13 +56,19 @@ export class Boss {
   private readonly sasanian = this.era.id === 'sasanian';
   /** The Library of Bukhara: he starts behind the barrier and only a fire arrow opens it. */
   private readonly samanid = this.era.id === 'samanid';
-  private readonly anatomy = this.sasanian ? ZAHHAK : BOSS;
+  /** The War Elephant Div: iron barding, a telegraphed charge, and an open flank when he crashes. */
+  private readonly elephant = this.era.id === 'ghaznavid';
+  private readonly anatomy = this.sasanian ? ZAHHAK : this.elephant ? GHAZNAVID : BOSS;
   readonly brain = new BossBrain({
     ...BALANCE.boss,
     hp: Math.round(BALANCE.boss.hp * this.era.bossHpScale * services.settings.difficulty.bossHpMul),
     ...(this.sasanian ? { armorAtPct: 0.64, stunMs: 4200 } : {}),
     ...(this.samanid ? { armorAtPct: 0.62, stunMs: 3800, startsArmored: true } : {}),
+    // The elephant never raises the barrier: its barding has its own cycle (systems/elephantRules).
+    ...(this.elephant ? { armorAtPct: 0, stunMs: 1, startsArmored: false } : {}),
   }, FINISHERS.arash);
+  /** The War Elephant Div's charge cycle (guard → wind-up → charge → crash/reel). */
+  readonly elephantCycle = new ElephantCycle();
   serpentMouth(index: number): Point {
     const mouth = ZAHHAK.serpents[index];
     return this.body.worldPoint(mouth.x, mouth.y, { x: 0, y: 0 });
@@ -86,6 +93,8 @@ export class Boss {
   readonly onStumble = new Signal<BossPoint>();
   readonly onFinisher = new Signal();
   readonly onLowHp = new Signal();
+  /** The elephant's cycle changed phase: the scene answers with camera, dust, rocks and the hint. */
+  readonly onElephant = new Signal<ElephantPhase>();
 
   private readonly body: BendSprite;
   private readonly wallOcc: Phaser.GameObjects.Image[] = [];
@@ -94,6 +103,8 @@ export class Boss {
   private readonly gemHalo: Phaser.GameObjects.Image;
   /** The open ink heart's aura (a fire arrow burned the parchment off it). */
   private readonly weakHalo: Phaser.GameObjects.Image;
+  /** The elephant's coded barding — the fallback while the e5 boss art is missing. */
+  private readonly elephantGfx: Phaser.GameObjects.Graphics;
   private readonly weak = new WardWindow(LIBRARY.exposeMs);
   private readonly eyes: Phaser.GameObjects.Image[];
   private readonly shine: Phaser.GameObjects.Image[] = [];
@@ -143,6 +154,7 @@ export class Boss {
   private crackAlpha = 1;
   private lastGem = false;
   private lastExposed = false;
+  private lastNeck = false;
   private hidden = false;
   /** The eye glows (the title lifts copies of them above its dusk grade). */
   get eyeGlows(): readonly Phaser.GameObjects.Image[] {
@@ -166,6 +178,7 @@ export class Boss {
     this.gemHalo = glow(0xff3a12);
     this.gemCore = glow(0xffc0a0);
     this.weakHalo = glow(0xffb060, DEPTH.boss + 2).setVisible(false);
+    this.elephantGfx = scene.add.graphics().setDepth(DEPTH.boss + 2).setVisible(this.elephant);
     this.eyes = this.anatomy.zones.boss_idle.eyes.map(() => glow(0xff4a1a));
     for (let i = 0; i < 3; i++) this.shine.push(scene.add.image(0, 0, 'fx_star').setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.boss + 2).setVisible(false));
     for (let i = 0; i < B.stun.stars; i++) {
@@ -240,7 +253,8 @@ export class Boss {
       get hitX() { return self.zonePoint('body', scratch).x; },
       get hitY() { return self.zonePoint('body', scratch).y; },
       get hitR() { return self.zone.body.r * self.place.s; },
-      blocks: (_dx: number, _dy: number, crit: boolean) => self.brain.armored && !crit,
+      blocks: (_dx: number, _dy: number, crit: boolean) =>
+        self.elephant ? !self.elephantCycle.exposed : self.brain.armored && !crit,
       lockOn: (ox: number, oy: number, dx: number, dy: number, out: LockOn) => self.lockOn(ox, oy, dx, dy, out),
       receiveArrow: (hit: ArrowHit) => self.onArrow(hit),
     };
@@ -278,6 +292,26 @@ export class Boss {
   /** The ink heart is open: arrows through the gem get past the barrier and stun him. */
   get weakOpen(): boolean {
     return this.weak.isOpen;
+  }
+
+  /** The elephant's cycle: 'guard' | 'windup' | 'charge' | 'crash' | 'reel'. */
+  get elephantPhase(): ElephantPhase {
+    return this.elephantCycle.phase;
+  }
+
+  /** The neck is open (wind-up / charge): arrows reach him and a neck hit staggers him. */
+  get elephantOpen(): boolean {
+    return this.elephant && this.elephantCycle.open;
+  }
+
+  /** He is down: the flank is open and arrows hit harder. */
+  get elephantFlank(): boolean {
+    return this.elephant && this.elephantCycle.flank;
+  }
+
+  /** The last arrow went through the open neck and made him crash. */
+  get neckStaggered(): boolean {
+    return this.lastNeck;
   }
 
   /** A fire arrow hit him: burn the charred parchment off the ink heart for a few seconds. */
@@ -362,6 +396,7 @@ export class Boss {
     for (const o of [this.gemCore, this.gemHalo, ...this.eyes, ...this.stars, ...this.shine, this.energy]) o.setVisible(false);
     this.cracksDark.clear();
     this.cracksGlow.clear();
+    this.elephantGfx.clear();
     this.dropBarrier(false);
     this.embers.stop();
   }
@@ -384,6 +419,11 @@ export class Boss {
 
     if (brain.state === 'hidden') this.updateLurk(dt);
     if (this.introT >= 0) this.updateIntro(dt);
+    // The elephant's barding cycle runs only while he is actually fighting (not lurking or
+    // mid-finisher): guard → wind-up → charge → crash/reel.
+    if (this.elephant && brain.fighting && this.introT < 0) {
+      for (const e of this.elephantCycle.tick(dt)) this.onElephantPhase(e);
+    }
     const act = this.updateAction(dt);
     this.lift.update(dt);
     this.tilt.update(dt);
@@ -394,9 +434,14 @@ export class Boss {
       if (this.stumbleIn <= 0) this.startAction('stumble', B.lowHp.stumbleMs);
     }
 
-    // Pose
+    // Pose: the elephant's pose follows its cycle (the weak point is the neck in the roar pose,
+    // the flank in the stunned pose), so hit detection and the art always agree.
     let pose: string = BOSS.poses.idle;
-    if (brain.state === 'stunned') pose = BOSS.poses.stunned;
+    if (this.elephant && brain.fighting) {
+      const k = this.elephantCycle.phase;
+      if (k === 'windup' || k === 'charge') pose = BOSS.poses.roar;
+      else if (k === 'crash' || k === 'reel') pose = BOSS.poses.stunned;
+    } else if (brain.state === 'stunned') pose = BOSS.poses.stunned;
     else if (brain.state === 'finisher' || act.roar) pose = BOSS.poses.roar;
     this.body.setPose(pose, false, B.poseFadeMs);
 
@@ -404,7 +449,7 @@ export class Boss {
     const I = B.idle;
     const breathMs = brain.lowHp ? I.lowHpBreathMs : I.breathMs;
     const breath = 0.5 + 0.5 * Math.sin((this.t / breathMs) * TAU);
-    const stunned = brain.state === 'stunned';
+    const stunned = brain.state === 'stunned' || (this.elephant && this.elephantCycle.flank);
     this.strain += ((brain.state === 'finisher' ? 1 : 0) - this.strain) * Math.min(1, dt / 200);
     const wobble = stunned ? Math.sin((this.t / 1000) * TAU * B.stun.wobbleHz) * B.stun.wobblePx : 0;
     const b = this.body;
@@ -428,6 +473,7 @@ export class Boss {
     b.update(dt);
 
     this.updateGlows(breath, act.energy);
+    this.updateElephantVisuals();
     this.updateCracks(dt, pose === BOSS.poses.idle);
     this.updateBarrier(dt);
     this.updateStars(stunned);
@@ -506,8 +552,10 @@ export class Boss {
   private onBrainEvent(e: BossEvent): void {
     switch (e) {
       case 'armor':
+        // The elephant has no barrier (its barding cycle replaces it): an early finisher only
+        // makes him roar back into the guard rhythm.
         this.startAction('roar', B.roarMs);
-        this.raiseBarrier();
+        if (!this.elephant) this.raiseBarrier();
         break;
       case 'stun':
         this.dropBarrier(true);
@@ -541,6 +589,30 @@ export class Boss {
       case 'dead':
         break;
     }
+  }
+
+  /** The elephant's cycle entered a phase: play the matching body action and tell the scene. */
+  private onElephantPhase(p: ElephantPhase): void {
+    switch (p) {
+      case 'windup':
+        this.startAction('roar', ELEPHANT.windupMs);
+        break;
+      case 'charge':
+        this.startAction('charge', ELEPHANT.chargeMs);
+        break;
+      case 'crash':
+        this.startAction('stumble', ELEPHANT.crashMs);
+        this.actionDir = 1;
+        this.gemFlare = 1;
+        break;
+      case 'reel':
+        this.startAction('stumble', ELEPHANT.reelMs);
+        this.actionDir = -1;
+        break;
+      case 'guard':
+        break;
+    }
+    this.onElephant.emit(p);
   }
 
   // ---------------------------------------------------------------- actions
@@ -615,6 +687,14 @@ export class Boss {
         }
         break;
       }
+      case 'charge': {
+        // Coil on the tail of the wind-up, then drive down and forward into the wall.
+        const lunge = k < 0.22 ? -easeOutCubic(k / 0.22) * 0.3 : easeInExpo(Math.min(1, (k - 0.22) / 0.7));
+        o.y = 30 * lunge;
+        o.shift = 18 * lunge;
+        o.stretch = 0.02 * lunge;
+        break;
+      }
       case 'shakeOff': {
         const S = B.stun;
         o.sway = S.shakeOffPx * Math.sin(k * Math.PI * 6) * (1 - k);
@@ -640,7 +720,9 @@ export class Boss {
       }
     }
     if (k >= 1) {
-      if (this.action === 'stumble') this.stumbleIn = Phaser.Math.Between(B.lowHp.stumbleEveryMs[0], B.lowHp.stumbleEveryMs[1]);
+      if (this.action === 'stumble' && !this.elephant) {
+        this.stumbleIn = Phaser.Math.Between(B.lowHp.stumbleEveryMs[0], B.lowHp.stumbleEveryMs[1]);
+      }
       this.action = 'none';
     }
     return o;
@@ -664,6 +746,12 @@ export class Boss {
   // ---------------------------------------------------------------- arrows
 
   private get zone(): BossPoseDef {
+    // The elephant's weak point follows the cycle, not the cross-fade: the neck while the plates
+    // are open, the flank while he is down. (The art pose follows the same cycle a frame later.)
+    if (this.elephant && this.brain.fighting) {
+      if (this.elephantCycle.flank) return this.anatomy.zones.boss_stunned;
+      if (this.elephantCycle.open) return this.anatomy.zones.boss_roar;
+    }
     return this.anatomy.zones[this.body.pose] ?? this.anatomy.zones.boss_idle;
   }
 
@@ -687,6 +775,8 @@ export class Boss {
   }
 
   private lockOn(ox: number, oy: number, dx: number, dy: number, out: LockOn): void {
+    // While the barding is shut the reticle must not promise a weak point: wait for the neck.
+    if (this.elephant && this.elephantCycle.guarded) return;
     if (this.throughGem(ox, oy, dx, dy)) {
       this.zonePoint('gem', this.q);
       out.x = this.q.x;
@@ -716,15 +806,39 @@ export class Boss {
 
   private onArrow(hit: ArrowHit): HitOutcome {
     const gem = this.throughGem(hit.x, hit.y, hit.dirX, hit.dirY);
+    // فیل‌دیو جنگی: the barding turns every arrow while it is shut.
+    if (this.elephant && this.elephantCycle.guarded) {
+      this.lastGem = gem;
+      this.lastNeck = false;
+      return 'blocked';
+    }
     // While the ink heart is open, a gem hit counts as a critical one: it gets through the armour
     // and stuns him, exactly as a golden arrow does.
     const exposed = gem && this.weak.isOpen;
-    const res = this.brain.hit({ damage: hit.damage, crit: hit.crit || exposed, gem });
+    const damage = this.elephant
+      ? Math.max(1, Math.round(hit.damage * this.elephantCycle.damageMul))
+      : hit.damage;
+    const res = this.brain.hit({ damage, crit: hit.crit || exposed, gem });
     this.lastGem = gem;
     this.lastExposed = exposed;
     for (const e of this.brain.events) this.onBrainEvent(e);
     this.brain.events.length = 0;
-    if (res.blocked) return 'blocked';
+    if (res.blocked) {
+      this.lastNeck = false;
+      return 'blocked';
+    }
+    // An arrow into the open neck brings the charge down early: the flank window opens now. The
+    // upper half of the body counts as the neck too, so the window stays fair on a phone; the gem
+    // itself still pays the full weak-point multiplier.
+    let upper = false;
+    if (this.elephant && this.elephantCycle.open) {
+      this.zonePoint('body', this.q);
+      upper = hit.y < this.q.y;
+    }
+    this.lastNeck = this.elephant && (gem || upper) && this.elephantCycle.stagger();
+    if (this.lastNeck && this.brain.state !== 'finisher' && this.brain.state !== 'dead') {
+      this.onElephantPhase('crash');
+    }
     // The event reports what he actually took (gem, stun multipliers).
     hit.damage = res.damage;
     if (gem && (hit.crit || exposed)) this.recoil(hit.dirX >= 0 ? 1 : -1);
@@ -792,8 +906,9 @@ export class Boss {
       .setScale(base * (I.gemScale[0] + (I.gemScale[1] - I.gemScale[0]) * pulse) * boost * (1 + this.gemFlare * (B.recoil.gemFlare - 1)))
       .setAlpha(I.gemAlpha[0] + (I.gemAlpha[1] - I.gemAlpha[0]) * pulse);
     this.gemCore.setPosition(this.p.x, this.p.y).setScale(base * 0.55 * boost).setAlpha(0.4 + 0.6 * pulse);
-    // The open ink heart: a hot aura around the gem that fades as the window closes.
-    if (this.weak.isOpen && this.brain.fighting) {
+    // The open ink heart / the elephant's open neck or flank: a hot aura that fades with the window.
+    const expose = this.weak.isOpen || (this.elephant && this.elephantCycle.exposed);
+    if (expose && this.brain.fighting) {
       this.weakHalo.setVisible(true).setPosition(this.p.x, this.p.y)
         .setScale(base * (2.6 + 0.5 * Math.sin(this.t / 80)))
         .setAlpha(0.22 + 0.5 * this.weak.progress);
@@ -868,6 +983,67 @@ export class Boss {
         .setPosition(this.p.x + Math.cos(a) * S.starOrbit.rx, this.p.y + Math.sin(a) * S.starOrbit.ry)
         .setScale(front ? 0.42 : 0.3).setAlpha(front ? 1 : 0.55).setRotation(this.t / 150)
         .setDepth(DEPTH.boss + (front ? 3 : 0.5));
+    }
+  }
+
+  // ---------------------------------------------------------------- the War Elephant Div
+
+  /**
+   * The coded fallback for the Ghaznavid boss art: two iron barding plates over the chest that
+   * swing apart when the neck opens, a bronze collar, ivory tusks and a gold glyph on the open
+   * flank. Drawn in world space each frame (a couple of dozen primitives) and invisible for every
+   * other era. Drop the real `e5_boss_*` art in (docs/ERA_ASSETS.md) to replace it.
+   */
+  private updateElephantVisuals(): void {
+    if (!this.elephant) return;
+    const g = this.elephantGfx;
+    g.clear();
+    // Only while he is actually up and fighting: while he lurks behind the parapet during the
+    // waves, floating plates above the wall would give the ambush away.
+    if (this.hidden || !this.brain.fighting) return;
+    const p: Point = { x: 0, y: 0 };
+    const at = (x: number, y: number): Point => {
+      this.body.worldPoint(x, y, p);
+      return { x: p.x, y: p.y };
+    };
+    const s = this.place.s / 0.33;
+    const cyc = this.elephantCycle;
+    const open = cyc.open ? 1 : cyc.flank ? 0.45 : 0;
+    const pulse = 0.5 + 0.5 * Math.sin(this.t / 240);
+    // Barding: a shoulder-to-chest iron harness in two halves. They meet over the sternum while
+    // he guards and part outward as the neck opens — the readable "the plates are open" signal.
+    const half = [[-205, -470], [10, -452], [4, -300], [-112, -244], [-212, -268], [-224, -368]] as const;
+    for (const side of [-1, 1] as const) {
+      const shift = side * 72 * open;
+      const pts = half.map(([x, y]) => at(side * x + shift, y));
+      g.fillStyle(0x3c3730, 0.92).fillPoints(pts, true);
+      g.lineStyle(4 * s, 0xb08a3a, 0.95).strokePoints(pts, true);
+      // A bronze band across each plate, then the rivets.
+      const bandA = at(side * -196 + shift, -362);
+      const bandB = at(side * -12 + shift, -346);
+      g.lineStyle(7 * s, 0x8a6a2e, 0.9).lineBetween(bandA.x, bandA.y, bandB.x, bandB.y);
+      for (const [rx, ry] of [[-176, -430], [-58, -414], [-150, -278]] as const) {
+        const q = at(side * rx + shift, ry);
+        g.fillStyle(0xd8b356, 0.95).fillCircle(q.x, q.y, 5 * s);
+      }
+    }
+    // The sternum buckle: a gold bar that vanishes as the halves pull apart.
+    if (open < 0.98) {
+      const a = at(0, -438);
+      const b = at(0, -288);
+      g.lineStyle(16 * s, 0x6b5326, 0.9 * (1 - open)).lineBetween(a.x, a.y, b.x, b.y);
+      g.lineStyle(7 * s, 0xe0b860, 0.95 * (1 - open)).lineBetween(a.x, a.y, b.x, b.y);
+    }
+    // The flank glyph while he is down: the weak point to aim at.
+    if (cyc.flank) {
+      const c = at(232, -268);
+      const r = (38 + 7 * pulse) * s;
+      g.lineStyle(5 * s, 0xffd24a, 0.9).strokeCircle(c.x, c.y, r);
+      g.lineStyle(3 * s, 0xfff0b0, 0.7).strokeCircle(c.x, c.y, r * 0.6);
+      const arms = r * 1.35;
+      g.lineStyle(4 * s, 0xffd24a, 0.7)
+        .lineBetween(c.x - arms, c.y, c.x - r, c.y)
+        .lineBetween(c.x + r, c.y, c.x + arms, c.y);
     }
   }
 

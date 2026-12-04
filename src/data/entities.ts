@@ -219,6 +219,42 @@ export const BOSS = {
 } as const;
 
 
+/**
+ * فیل‌دیو جنگی (the War Elephant Div, Ghaznavid). His weak point moves with the mechanic:
+ * - idle (barding closed): the chest gap is shut;
+ * - roar (the charge's wind-up): the throat/neck gap opens;
+ * - stunned (the crash): the flank is turned to the player.
+ * The zones stay inside the base 1024 art's silhouette, so the fallback (a recoloured base pose)
+ * still lines up; the iron plates drawn by Boss.ts cover the chest while it is shut. The neck and
+ * flank radii are deliberately generous (≥ 84 source px) for small touchscreens.
+ */
+export const GHAZNAVID = {
+  zones: {
+    boss_idle: {
+      body: circle(20, -340, 300), gem: circle(20, -330, 74),
+      eyes: [{ x: -22, y: -558 }, { x: 41, y: -558 }], head: { x: 10, y: -560 },
+    },
+    boss_roar: {
+      body: circle(20, -380, 300), gem: circle(4, -452, 96),
+      eyes: [{ x: -22, y: -550 }, { x: 48, y: -550 }], head: { x: 8, y: -545 },
+    },
+    boss_stunned: {
+      body: circle(20, -320, 310), gem: circle(232, -268, 104),
+      eyes: [{ x: -22, y: -520 }, { x: 48, y: -530 }], head: { x: 8, y: -535 },
+    },
+  } as Readonly<Record<string, BossPoseDef>>,
+  armor: [
+    { x: -250, y: -420 }, { x: 246, y: -420 }, { x: -318, y: -330 }, { x: 322, y: -330 },
+    { x: -120, y: -470 }, { x: 122, y: -470 }, { x: -60, y: -300 }, { x: 90, y: -300 }, { x: 60, y: -120 },
+  ],
+  shine: [
+    [{ x: -388, y: -352 }, { x: -302, y: -412 }, { x: -196, y: -438 }],
+    [{ x: 196, y: -438 }, { x: 302, y: -412 }, { x: 388, y: -352 }],
+  ],
+  hand: { x: -322, y: -730 },
+  knuckles: [{ x: -312, y: 50 }, { x: 368, y: 60 }],
+} as const;
+
 export const ZAHHAK = {
   zones: {
     boss_idle: {
