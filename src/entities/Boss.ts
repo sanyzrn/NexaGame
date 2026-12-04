@@ -167,7 +167,10 @@ export class Boss {
   constructor(private readonly scene: Phaser.Scene, time: TimeCtl) {
     const A = ARENA.boss;
     this.lurk = { x: A.x, y: A.lurk.y, s: A.lurk.scale };
-    this.fight = { x: A.x, y: A.fight.y, s: A.fight.scale };
+    // The war elephant is taller than the other Divs: at the shared anchor his neck, the barding
+    // opening and the wind-up ring sit behind the boss bar on a phone. He stands a little lower so
+    // the one cue the fight is built on stays visible. Other eras keep their exact placement.
+    this.fight = { x: A.x, y: A.fight.y + (this.elephant ? 230 : 0), s: A.fight.scale };
     Object.assign(this.place, this.lurk);
 
     this.body = new BendSprite(scene, this.place.x, this.place.y, BOSS.poses.idle, { rows: 12 });

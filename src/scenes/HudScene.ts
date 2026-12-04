@@ -476,7 +476,7 @@ export class HudScene extends Phaser.Scene {
   // ---------------------------------------------------------------- boss bar
 
   /** The White Div's own health bar slides in with his name, under the group bar. */
-  showBossBar(name: string): void {
+  showBossBar(name: string, armorMark = true): void {
     if (this.bar) return;
     const k = BOSS_BAR.w / 1024;
     const frame = Art.image(this, 0, 0, 'ui_bossbar_frame').setScale(k);
@@ -488,9 +488,12 @@ export class HudScene extends Phaser.Scene {
     this.barFill = this.add.image(ix, iy, barFillTex(this, Math.round(iw), Math.round(ih), '#ff6a4a', '#9a1410')).setOrigin(0, 0.5);
     this.barArmor = this.add.image(ix, iy, barFillTex(this, Math.round(iw), Math.round(ih), '#ffe9a0', '#c08a2a')).setOrigin(0, 0.5)
       .setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
-    // Threshold marks: the barrier (50%) and the team finisher (10%).
+    // Threshold marks: the barrier (50%, only where a barrier forms) and the team finisher (10%).
     const marks = this.add.graphics();
-    for (const [pct, col] of [[0.5, 0xe8b04a], [0.1, 0xfff0b0]] as const) {
+    const stops: readonly (readonly [number, number])[] = armorMark
+      ? [[0.5, 0xe8b04a], [0.1, 0xfff0b0]]
+      : [[0.1, 0xfff0b0]];
+    for (const [pct, col] of stops) {
       const x = ix + iw * pct;
       marks.fillStyle(col, 1).fillPoints([{ x, y: iy - ih / 2 - 5 }, { x: x + 5, y: iy }, { x, y: iy + ih / 2 + 5 }, { x: x - 5, y: iy }], true);
     }
