@@ -975,7 +975,8 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       fx.ring(x, y, 0xffb070, 0.3, 6, 900);
     });
     boss.onIntroBar.add(() => {
-      this.hud.showBossBar(this.era.bossName);
+      // The war elephant has no 50% barrier: no marker for a phase that never comes.
+      this.hud.showBossBar(this.era.bossName, this.era.id !== 'ghaznavid');
       this.hud.setBossHp(1);
     });
     boss.onIntroDone.add(() => {
