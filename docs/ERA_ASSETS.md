@@ -213,7 +213,7 @@ ERA 4 PALETTE: jade green, cream, brick brown, calligraphy black; Samanid Bukhar
 ## ۷. عصر ۵ — غزنوی (`e5_`) · ۹۷۷ میلادی · کاخ غزنین
 
 **حس عصر:** کاخ‌های غزنین، فیل‌های جنگی، فردوسی و سرودن شاهنامه، مرمر و طلا. رنگ‌ها: طلایی، مرمری، سرخ لاکی، آبی نیلی.
-**قانون پیشنهادی:** فیل‌های جنگی — دیوهای غول‌پیکر که یک خط را می‌کوبند.
+**قانون پیاده‌شده:** زرهٔ پیل — تا گردنش باز نشود تیر کار نمی‌کند؛ با تیر به گردن، به دیوار می‌کوبد و پهلوش باز می‌شود (نگاه کنید به `docs/GHAZNAVID_ERA.md`). ژست‌های `e5_boss_roar` (گردن باز) و `e5_boss_stunned` (پهلو باز) باید با نواحی `GHAZNAVID` در `src/data/entities.ts` بخوانند.
 
 ```
 ERA 5 PALETTE: gold, marble white, lacquer red, indigo; Ghaznavid court, 10th–11th century
