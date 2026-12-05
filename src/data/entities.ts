@@ -255,6 +255,39 @@ export const GHAZNAVID = {
   knuckles: [{ x: -312, y: 50 }, { x: 368, y: 60 }],
 } as const;
 
+/**
+ * غول بیابان (the Desert Giant, Seljuk). A sandstone giant whose chest gem is wrapped in blowing
+ * sand during the gust and left open in the calm. The zones stay on the shared 1024 box so the
+ * recoloured fallback art lines up; the gem is deliberately generous for a phone-sized weak point.
+ * The coded veil in Boss.ts covers it while `SandCycle.safe` is false.
+ */
+export const SELJUK = {
+  zones: {
+    boss_idle: {
+      body: circle(20, -340, 300), gem: circle(38, -275, 86),
+      eyes: [{ x: -22, y: -558 }, { x: 41, y: -558 }], head: { x: 10, y: -560 },
+    },
+    boss_roar: {
+      body: circle(20, -380, 300), gem: circle(38, -275, 86),
+      eyes: [{ x: -22, y: -550 }, { x: 48, y: -550 }], head: { x: 8, y: -545 },
+    },
+    boss_stunned: {
+      body: circle(20, -320, 310), gem: circle(38, -275, 86),
+      eyes: [{ x: -22, y: -520 }, { x: 48, y: -530 }], head: { x: 8, y: -535 },
+    },
+  } as Readonly<Record<string, BossPoseDef>>,
+  armor: [
+    { x: -250, y: -420 }, { x: 246, y: -420 }, { x: -318, y: -330 }, { x: 322, y: -330 },
+    { x: -120, y: -470 }, { x: 122, y: -470 }, { x: -60, y: -300 }, { x: 90, y: -300 }, { x: 60, y: -120 },
+  ],
+  shine: [
+    [{ x: -388, y: -352 }, { x: -302, y: -412 }, { x: -196, y: -438 }],
+    [{ x: 196, y: -438 }, { x: 302, y: -412 }, { x: 388, y: -352 }],
+  ],
+  hand: { x: -322, y: -730 },
+  knuckles: [{ x: -312, y: 50 }, { x: 368, y: 60 }],
+} as const;
+
 export const ZAHHAK = {
   zones: {
     boss_idle: {

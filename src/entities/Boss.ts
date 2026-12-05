@@ -6,13 +6,14 @@ import { BALANCE } from '../config/balance';
 import { DEPTH } from '../config/display';
 import { FEEL } from '../config/feel';
 import { ARENA } from '../data/arena';
-import { BOSS, GHAZNAVID, ZAHHAK, type BossPoseDef } from '../data/entities';
+import { BOSS, GHAZNAVID, SELJUK, ZAHHAK, type BossPoseDef } from '../data/entities';
 import { FINISHERS } from '../data/finishers';
 import { BendSprite, type Point } from '../render/BendSprite';
 import { services } from '../services';
 import { BossBrain, type BossEvent } from '../systems/bossBrain';
 import { ELEPHANT, ElephantCycle, type ElephantPhase } from '../systems/elephantRules';
 import { LIBRARY, WardWindow, wardReply } from '../systems/libraryRules';
+import { SAND_BOSS, SandCycle, type SandPhase } from '../systems/sandRules';
 import type { ArrowHit, HitOutcome, LockOn, Target } from '../systems/ProjectileSystem';
 import type { TimeCtl } from '../systems/TimeCtl';
 import { bump, easeInExpo, easeInOutSine, easeOutBack, easeOutCubic, Spring } from '../utils/ease';
@@ -58,7 +59,9 @@ export class Boss {
   private readonly samanid = this.era.id === 'samanid';
   /** The War Elephant Div: iron barding, a telegraphed charge, and an open flank when he crashes. */
   private readonly elephant = this.era.id === 'ghaznavid';
-  private readonly anatomy = this.sasanian ? ZAHHAK : this.elephant ? GHAZNAVID : BOSS;
+  /** The Desert Giant: a sandstorm clock that wraps his chest gem and then uncovers it. */
+  private readonly seljuk = this.era.id === 'seljuk';
+  private readonly anatomy = this.sasanian ? ZAHHAK : this.elephant ? GHAZNAVID : this.seljuk ? SELJUK : BOSS;
   readonly brain = new BossBrain({
     ...BALANCE.boss,
     hp: Math.round(BALANCE.boss.hp * this.era.bossHpScale * services.settings.difficulty.bossHpMul),
@@ -66,9 +69,13 @@ export class Boss {
     ...(this.samanid ? { armorAtPct: 0.62, stunMs: 3800, startsArmored: true } : {}),
     // The elephant never raises the barrier: its barding has its own cycle (systems/elephantRules).
     ...(this.elephant ? { armorAtPct: 0, stunMs: 1, startsArmored: false } : {}),
+    // The Desert Giant has no barrier either; the sandstorm is its whole defensive rule.
+    ...(this.seljuk ? { armorAtPct: 0, stunMs: 1, startsArmored: false } : {}),
   }, FINISHERS.arash);
   /** The War Elephant Div's charge cycle (guard → wind-up → charge → crash/reel). */
   readonly elephantCycle = new ElephantCycle();
+  /** The Desert Giant's wind clock: calm → warning → gust → settle. */
+  readonly sandCycle = new SandCycle(SAND_BOSS);
   serpentMouth(index: number): Point {
     const mouth = ZAHHAK.serpents[index];
     return this.body.worldPoint(mouth.x, mouth.y, { x: 0, y: 0 });
@@ -95,6 +102,8 @@ export class Boss {
   readonly onLowHp = new Signal();
   /** The elephant's cycle changed phase: the scene answers with camera, dust, rocks and the hint. */
   readonly onElephant = new Signal<ElephantPhase>();
+  /** The Desert Giant's wind clock changed phase: the scene answers with sound and the HUD cue. */
+  readonly onSand = new Signal<SandPhase>();
 
   private readonly body: BendSprite;
   private readonly wallOcc: Phaser.GameObjects.Image[] = [];
@@ -105,6 +114,9 @@ export class Boss {
   private readonly weakHalo: Phaser.GameObjects.Image;
   /** The elephant's coded barding — the fallback while the e5 boss art is missing. */
   private readonly elephantGfx: Phaser.GameObjects.Graphics;
+  /** The Desert Giant's coded sand veil and calm-window rune. */
+  private readonly sandGfx: Phaser.GameObjects.Graphics;
+  private readonly sandMotes: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly weak = new WardWindow(LIBRARY.exposeMs);
   private readonly eyes: Phaser.GameObjects.Image[];
   private readonly shine: Phaser.GameObjects.Image[] = [];
@@ -168,9 +180,10 @@ export class Boss {
     const A = ARENA.boss;
     this.lurk = { x: A.x, y: A.lurk.y, s: A.lurk.scale };
     // The war elephant is taller than the other Divs: at the shared anchor his neck, the barding
-    // opening and the wind-up ring sit behind the boss bar on a phone. He stands a little lower so
-    // the one cue the fight is built on stays visible. Other eras keep their exact placement.
-    this.fight = { x: A.x, y: A.fight.y + (this.elephant ? 230 : 0), s: A.fight.scale };
+    // opening and the wind-up ring sit behind the boss bar on a phone. The Desert Giant's chest
+    // gem has the same problem (the calm rune must be seen). Both stand a little lower so the one
+    // cue the fight is built on stays visible. Other eras keep their exact placement.
+    this.fight = { x: A.x, y: A.fight.y + (this.elephant || this.seljuk ? 230 : 0), s: A.fight.scale };
     Object.assign(this.place, this.lurk);
 
     this.body = new BendSprite(scene, this.place.x, this.place.y, BOSS.poses.idle, { rows: 12 });
@@ -182,6 +195,14 @@ export class Boss {
     this.gemCore = glow(0xffc0a0);
     this.weakHalo = glow(0xffb060, DEPTH.boss + 2).setVisible(false);
     this.elephantGfx = scene.add.graphics().setDepth(DEPTH.boss + 2).setVisible(this.elephant);
+    this.sandGfx = scene.add.graphics().setDepth(DEPTH.boss + 2.2).setVisible(this.seljuk);
+    if (this.seljuk) {
+      // The Desert Giant's gem is turquoise: the calm window has a different signature from every
+      // other Div's red heart, while the shroud/rune shapes carry the cue without relying on hue.
+      this.gemHalo.setTint(0x40e0d0);
+      this.gemCore.setTint(0xd8fff8);
+      this.weakHalo.setTint(0x40e0d0);
+    }
     this.eyes = this.anatomy.zones.boss_idle.eyes.map(() => glow(0xff4a1a));
     for (let i = 0; i < 3; i++) this.shine.push(scene.add.image(0, 0, 'fx_star').setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.boss + 2).setVisible(false));
     for (let i = 0; i < B.stun.stars; i++) {
@@ -212,6 +233,11 @@ export class Boss {
       emitting: false, lifespan: { min: 300, max: 600 }, speed: { min: 150, max: 420 }, scale: { start: 0.9, end: 0 },
       alpha: { start: 1, end: 0 }, tint: [0xffe08a, 0xe8b04a, 0xffffff], blendMode: 'ADD', gravityY: 500, maxParticles: 80,
     }).setDepth(DEPTH.fx));
+    this.sandMotes = time.track(scene.add.particles(0, 0, 'fx_smoke', {
+      emitting: false, lifespan: { min: 500, max: 900 }, speedX: { min: 40, max: 130 }, speedY: { min: -35, max: 35 },
+      scale: { start: 0.4, end: 0.05 }, alpha: { start: 0.7, end: 0 }, tint: [0xc8a060, 0xa88048, 0xe0c080],
+      maxParticles: 50,
+    }).setDepth(DEPTH.boss + 2.1));
 
     // The barrier: bronze glow, a faint dome, and a hexagonal ward of carved plates.
     // In front of the wall slices too: the ward is between him and the arena.
@@ -257,7 +283,9 @@ export class Boss {
       get hitY() { return self.zonePoint('body', scratch).y; },
       get hitR() { return self.zone.body.r * self.place.s; },
       blocks: (_dx: number, _dy: number, crit: boolean) =>
-        self.elephant ? !self.elephantCycle.exposed : self.brain.armored && !crit,
+        self.elephant ? !self.elephantCycle.exposed
+          : self.seljuk ? !self.sandCycle.safe
+            : self.brain.armored && !crit,
       lockOn: (ox: number, oy: number, dx: number, dy: number, out: LockOn) => self.lockOn(ox, oy, dx, dy, out),
       receiveArrow: (hit: ArrowHit) => self.onArrow(hit),
     };
@@ -315,6 +343,16 @@ export class Boss {
   /** The last arrow went through the open neck and made him crash. */
   get neckStaggered(): boolean {
     return this.lastNeck;
+  }
+
+  /** The Desert Giant's wind: 'calm' | 'warning' | 'gust' | 'settle'. */
+  get sandPhase(): SandPhase {
+    return this.sandCycle.phase;
+  }
+
+  /** The clean window: arrows reach the gem and the sand veil is down. */
+  get sandSafe(): boolean {
+    return this.seljuk && this.sandCycle.safe;
   }
 
   /** A fire arrow hit him: burn the charred parchment off the ink heart for a few seconds. */
@@ -400,6 +438,8 @@ export class Boss {
     this.cracksDark.clear();
     this.cracksGlow.clear();
     this.elephantGfx.clear();
+    this.sandGfx.clear();
+    this.sandMotes.stop();
     this.dropBarrier(false);
     this.embers.stop();
   }
@@ -427,6 +467,10 @@ export class Boss {
     if (this.elephant && brain.fighting && this.introT < 0) {
       for (const e of this.elephantCycle.tick(dt)) this.onElephantPhase(e);
     }
+    // The Desert Giant's wind clock runs on the same rule: only while he is up and fighting.
+    if (this.seljuk && brain.fighting && this.introT < 0) {
+      for (const e of this.sandCycle.tick(dt)) this.onSandPhase(e);
+    }
     const act = this.updateAction(dt);
     this.lift.update(dt);
     this.tilt.update(dt);
@@ -444,6 +488,9 @@ export class Boss {
       const k = this.elephantCycle.phase;
       if (k === 'windup' || k === 'charge') pose = BOSS.poses.roar;
       else if (k === 'crash' || k === 'reel') pose = BOSS.poses.stunned;
+    } else if (this.seljuk && brain.fighting && this.sandCycle.blowing) {
+      // The storm strains him: arms up, chest turned into the wind.
+      pose = BOSS.poses.roar;
     } else if (brain.state === 'stunned') pose = BOSS.poses.stunned;
     else if (brain.state === 'finisher' || act.roar) pose = BOSS.poses.roar;
     this.body.setPose(pose, false, B.poseFadeMs);
@@ -477,6 +524,7 @@ export class Boss {
 
     this.updateGlows(breath, act.energy);
     this.updateElephantVisuals();
+    this.updateSandVisuals();
     this.updateCracks(dt, pose === BOSS.poses.idle);
     this.updateBarrier(dt);
     this.updateStars(stunned);
@@ -541,6 +589,7 @@ export class Boss {
   private finishIntro(): void {
     Object.assign(this.place, this.fight);
     this.introT = -1;
+    if (this.seljuk) this.sandCycle.reset();
     this.brain.introDone();
     this.onIntroDone.emit();
   }
@@ -592,6 +641,12 @@ export class Boss {
       case 'dead':
         break;
     }
+  }
+
+  /** The Desert Giant's wind entered a phase: flare the gem when the calm returns. */
+  private onSandPhase(p: SandPhase): void {
+    if (p === 'calm') this.gemFlare = 1;
+    this.onSand.emit(p);
   }
 
   /** The elephant's cycle entered a phase: play the matching body action and tell the scene. */
@@ -749,6 +804,9 @@ export class Boss {
   // ---------------------------------------------------------------- arrows
 
   private get zone(): BossPoseDef {
+    // The Desert Giant's chest gem stays put through the storm: the pose may strain, but the
+    // weak point is the same place the calm-window rune marks.
+    if (this.seljuk) return this.anatomy.zones.boss_idle;
     // The elephant's weak point follows the cycle, not the cross-fade: the neck while the plates
     // are open, the flank while he is down. (The art pose follows the same cycle a frame later.)
     if (this.elephant && this.brain.fighting) {
@@ -780,6 +838,8 @@ export class Boss {
   private lockOn(ox: number, oy: number, dx: number, dy: number, out: LockOn): void {
     // While the barding is shut the reticle must not promise a weak point: wait for the neck.
     if (this.elephant && this.elephantCycle.guarded) return;
+    // The Desert Giant's gem is wrapped while the wind is up: no reticle promise either.
+    if (this.seljuk && !this.sandCycle.safe) return;
     if (this.throughGem(ox, oy, dx, dy)) {
       this.zonePoint('gem', this.q);
       out.x = this.q.x;
@@ -809,6 +869,13 @@ export class Boss {
 
   private onArrow(hit: ArrowHit): HitOutcome {
     const gem = this.throughGem(hit.x, hit.y, hit.dirX, hit.dirY);
+    // غول بیابان: while the sand blows, the chest gem is wrapped and every arrow clangs away.
+    if (this.seljuk && !this.sandCycle.safe) {
+      this.lastGem = gem;
+      this.lastExposed = false;
+      this.lastNeck = false;
+      return 'blocked';
+    }
     // فیل‌دیو جنگی: the barding turns every arrow while it is shut.
     if (this.elephant && this.elephantCycle.guarded) {
       this.lastGem = gem;
@@ -905,12 +972,16 @@ export class Boss {
     const boost = stunned ? B.stun.gemBoost : this.brain.fury ? B.fury.gemBoost : 1;
     this.zonePoint('gem', this.p);
     const base = (BOSS.gemGlowR * s) / 32;
+    // The Desert Giant's gem is wrapped while the wind blows: dim the light so the calm turquoise
+    // rune is unmistakable, while the gem point stays exactly where the arrow must go.
+    const sandDim = this.seljuk && !this.sandCycle.safe ? 0.3 + 0.1 * this.sandCycle.wind : 1;
     this.gemHalo.setPosition(this.p.x, this.p.y)
       .setScale(base * (I.gemScale[0] + (I.gemScale[1] - I.gemScale[0]) * pulse) * boost * (1 + this.gemFlare * (B.recoil.gemFlare - 1)))
-      .setAlpha(I.gemAlpha[0] + (I.gemAlpha[1] - I.gemAlpha[0]) * pulse);
-    this.gemCore.setPosition(this.p.x, this.p.y).setScale(base * 0.55 * boost).setAlpha(0.4 + 0.6 * pulse);
-    // The open ink heart / the elephant's open neck or flank: a hot aura that fades with the window.
-    const expose = this.weak.isOpen || (this.elephant && this.elephantCycle.exposed);
+      .setAlpha((I.gemAlpha[0] + (I.gemAlpha[1] - I.gemAlpha[0]) * pulse) * sandDim);
+    this.gemCore.setPosition(this.p.x, this.p.y).setScale(base * 0.55 * boost).setAlpha((0.4 + 0.6 * pulse) * sandDim);
+    // The open ink heart / the elephant's open neck or flank / the Desert Giant's calm window:
+    // a hot aura that fades with the window.
+    const expose = this.weak.isOpen || (this.elephant && this.elephantCycle.exposed) || (this.seljuk && this.sandCycle.safe);
     if (expose && this.brain.fighting) {
       this.weakHalo.setVisible(true).setPosition(this.p.x, this.p.y)
         .setScale(base * (2.6 + 0.5 * Math.sin(this.t / 80)))
@@ -1047,6 +1118,78 @@ export class Boss {
       g.lineStyle(4 * s, 0xffd24a, 0.7)
         .lineBetween(c.x - arms, c.y, c.x - r, c.y)
         .lineBetween(c.x + r, c.y, c.x + arms, c.y);
+    }
+  }
+
+  // ---------------------------------------------------------------- the Desert Giant
+
+  /**
+   * The coded fallback for the Seljuk boss art: a moving sand veil wraps the chest gem while the
+   * wind is up, and a turquoise calm rune marks the open window. The veil is shape + motion, not
+   * just a colour change, so it reads on a small screen. Drop real `e6_boss_*` art in later; the
+   * veil sits over the same source-box gem point and keeps working.
+   */
+  private updateSandVisuals(): void {
+    if (!this.seljuk) return;
+    const g = this.sandGfx;
+    g.clear();
+    if (this.hidden || !this.brain.fighting) return;
+    const p: Point = { x: 0, y: 0 };
+    const at = (x: number, y: number): Point => {
+      this.body.worldPoint(x, y, p);
+      return { x: p.x, y: p.y };
+    };
+    const s = this.place.s / 0.33;
+    const cyc = this.sandCycle;
+    const chest = at(38, -275);
+    const pulse = 0.5 + 0.5 * Math.sin(this.t / 240);
+
+    if (!cyc.safe) {
+      const k = 0.35 + 0.65 * cyc.wind;
+      // The shroud: a soft sand disc under moving arcs that orbit the chest, plus a veil over the
+      // gem itself so the bright calm rune is visibly gone while the wind is up.
+      g.fillStyle(0x8a6a3a, 0.2 * k).fillCircle(chest.x, chest.y, 118 * s);
+      g.fillStyle(0x6a4a24, 0.32 * k).fillCircle(chest.x, chest.y, 58 * s);
+      for (let i = 0; i < 4; i++) {
+        const r = (72 + i * 22 + 6 * Math.sin(this.t / 180 + i)) * s;
+        g.lineStyle((5 - i * 0.7) * s, i % 2 ? 0xe0c080 : 0xc8a060, (0.65 - 0.12 * i) * k);
+        g.beginPath();
+        g.arc(chest.x, chest.y, r, this.t / 260 + i * 1.7, this.t / 260 + i * 1.7 + Math.PI * 1.35, false);
+        g.strokePath();
+      }
+      // Horizontal streaks: the wind tearing across the gem.
+      for (let i = 0; i < 5; i++) {
+        const y = chest.y - 84 * s + i * 38 * s;
+        const x = chest.x - 120 * s + ((this.t / 4 + i * 47) % 240) * s;
+        g.lineStyle(3 * s, 0xffe0a0, 0.35 * k).lineBetween(x, y, x + 56 * s, y - 10 * s);
+      }
+      if (Math.random() < 0.45) {
+        this.sandMotes.emitParticleAt(
+          chest.x + Phaser.Math.Between(-90, 90) * s,
+          chest.y + Phaser.Math.Between(-90, 90) * s,
+          services.settings.count(1),
+        );
+      }
+      return;
+    }
+
+    // Calm: a clear ring, diamond and four ticks — the "shoot now" shape, readable without hue.
+    const r = (78 + 5 * pulse) * s;
+    g.lineStyle(5 * s, 0x40e0d0, 0.9).strokeCircle(chest.x, chest.y, r);
+    g.lineStyle(3 * s, 0xd8fff8, 0.75).strokeCircle(chest.x, chest.y, r * 0.64);
+    const d = r * 0.95;
+    g.lineStyle(4 * s, 0x40e0d0, 0.85)
+      .lineBetween(chest.x, chest.y - d, chest.x + d, chest.y)
+      .lineBetween(chest.x + d, chest.y, chest.x, chest.y + d)
+      .lineBetween(chest.x, chest.y + d, chest.x - d, chest.y)
+      .lineBetween(chest.x - d, chest.y, chest.x, chest.y - d);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      g.lineStyle(4 * s, 0xd8fff8, 0.8)
+        .lineBetween(
+          chest.x + Math.cos(a) * (r + 10 * s), chest.y + Math.sin(a) * (r + 10 * s),
+          chest.x + Math.cos(a) * (r + 28 * s), chest.y + Math.sin(a) * (r + 28 * s),
+        );
     }
   }
 

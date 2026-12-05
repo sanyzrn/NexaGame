@@ -19,9 +19,11 @@ import { DebugOverlay } from '../debug/DebugOverlay';
 import { Boss } from '../entities/Boss';
 import { Decor } from '../entities/Decor';
 import type { Enemy, EnemyHooks, EnemyWorld } from '../entities/Enemy';
+import { Caravan } from '../entities/Caravan';
 import { Hero } from '../entities/Hero';
 import { Pot, type PotLoot } from '../entities/Pot';
 import { Atmosphere } from '../render/Atmosphere';
+import { SandFx } from '../render/SandFx';
 import { services } from '../services';
 import { AimSystem } from '../systems/AimSystem';
 import { BookWard } from '../systems/BookWard';
@@ -42,6 +44,7 @@ import { TimeCtl } from '../systems/TimeCtl';
 import { Volley } from '../systems/Volley';
 import { Powers } from '../systems/Powers';
 import { PowerMeter } from '../systems/powerMeter';
+import { SAND, SandCycle, type SandPhase } from '../systems/sandRules';
 import { Surprises } from '../systems/Surprises';
 import { Happenings } from '../systems/Happenings';
 import { pickGait } from '../systems/gaits';
@@ -177,6 +180,12 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
   private armorTipShown = false;
   /** The elephant's one-time hint, fired with its first wind-up. */
   private elephantHintShown = false;
+  /** The Seljuk caravan wind: waves use this clock, the Desert Giant carries its own. */
+  private sand: SandCycle | null = null;
+  private caravan: Caravan | null = null;
+  private sandFx: SandFx | null = null;
+  private sandHintShown = false;
+  private bossSandHintShown = false;
   /** The Library of Bukhara (Samanid era): its lamps and the Div's cold breath. */
   private library: LibraryLamps | null = null;
   private ward: BookWard | null = null;
@@ -257,6 +266,11 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.testRun = isEraTestMode();
     this.armorTipShown = false;
     this.elephantHintShown = false;
+    this.sand = null;
+    this.caravan = null;
+    this.sandFx = null;
+    this.sandHintShown = false;
+    this.bossSandHintShown = false;
     const diff = services.settings.difficulty;
     this.rules = combineMods(combineMods(this.era.mods, this.omen?.mods), { enemySpeedMul: diff.enemySpeedMul, scoreMul: diff.scoreMul });
     applyEraArt(this, this.era);
@@ -271,6 +285,10 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.atmosphere = new Atmosphere(this, this.timeCtl, this.era.skin === null);
     this.boss = new Boss(this, this.timeCtl);
     this.decor = new Decor(this, this.timeCtl, this.era.id === 'samanid' ? SAMANID_DECOR : ARENA.decor, ARENA.pillars);
+    if (this.era.id === 'seljuk') {
+      this.caravan = new Caravan(this);
+      this.sandFx = new SandFx(this);
+    }
     this.collider = new ArenaCollider(ARENA.walls, ARENA.pillars.map((p) => ({
       x: p.x + PILLAR.collision.x, y: p.y + PILLAR.collision.y, w: PILLAR.collision.w, h: PILLAR.collision.h,
     })));
@@ -572,6 +590,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.waves.onAllCleared.add(() => this.time.delayedCall(1200, () => this.startBossIntro()));
     this.wireBoss();
     this.exposeElephantForTests();
+    this.exposeSandForTests();
 
     this.events.on(Phaser.Scenes.Events.PAUSE, () => {
       this.aim.cancel();
@@ -732,7 +751,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       this.homaAt = BALANCE.surprises.homa.afterMs;
     }
     if (this.testRun || services.settings.tutorialDone) {
-      this.waves.start();
+      this.startWaves();
       return;
     }
     this.tutorial = new Tutorial(this, {
@@ -744,9 +763,18 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       hideSkip: () => this.hud.hideSkip(),
       onDone: () => {
         this.tutorial = null;
-        this.waves.start();
+        this.startWaves();
       },
     });
+  }
+
+  /** Starts the waves and, in the Seljuk era, the caravan-wind clock that runs through them. */
+  private startWaves(): void {
+    if (this.era.id === 'seljuk') {
+      this.sand = new SandCycle(SAND);
+      this.sandHintShown = false;
+    }
+    this.waves.start();
   }
 
   /** The era's rule and the omen of the day bend the run (never break it). */
@@ -862,6 +890,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       this.ward.aimThrough(this.hero.bowX, this.hero.bowY, aim.dirX, aim.dirY);
     }
     this.boss.update(dt);
+    this.updateSand(dt, realMs);
     this.simorgh.update(dt);
     this.hero.update(realMs, aim);
     this.projectiles.update(dt);
@@ -894,6 +923,12 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
 
   private startBossIntro(): void {
     if (this.defeated) return;
+    if (this.era.id === 'seljuk') {
+      // The Desert Giant carries its own clock; hand the cue over when he rises.
+      this.sand = null;
+      this.boss.sandCycle.reset();
+      this.bossSandHintShown = false;
+    }
     this.reachedBoss = true;
     // Clear skies for the boss: the finale is his, not the weather's.
     this.happenings.calm();
@@ -975,8 +1010,9 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       fx.ring(x, y, 0xffb070, 0.3, 6, 900);
     });
     boss.onIntroBar.add(() => {
-      // The war elephant has no 50% barrier: no marker for a phase that never comes.
-      this.hud.showBossBar(this.era.bossName, this.era.id !== 'ghaznavid');
+      // The war elephant and the Desert Giant have no 50% barrier: no marker for a phase that
+      // never comes.
+      this.hud.showBossBar(this.era.bossName, this.era.id !== 'ghaznavid' && this.era.id !== 'seljuk');
       this.hud.setBossHp(1);
     });
     boss.onIntroDone.add(() => {
@@ -1065,6 +1101,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     });
     boss.onFinisher.add(() => this.startFinisher());
     boss.onElephant.add((phase) => this.onElephantPhase(phase));
+    boss.onSand.add((phase) => this.onBossSandPhase(phase));
   }
 
   /**
@@ -1118,6 +1155,112 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       case 'guard':
         break;
     }
+  }
+
+  /**
+   * The active caravan-wind clock: the wave clock before the boss, the Desert Giant's own after.
+   * Returns null outside the Seljuk era, on the result screen, and during cutscenes (the HUD then
+   * hides the cue).
+   */
+  private get activeSand(): SandCycle | null {
+    if (this.era.id !== 'seljuk' || this.ended) return null;
+    return this.reachedBoss ? this.boss.sandCycle : this.sand;
+  }
+
+  private get sandPaused(): boolean {
+    return this.mode !== 'play' || this.tutorial !== null || this.finisher !== null || this.rescuing ||
+      this.ended || this.defeated || this.boss.inIntro;
+  }
+
+  /** Advances the wave clock, pushes wind into the arrows and keeps the vane/HUD in step. */
+  private updateSand(dt: number, realMs: number): void {
+    const sand = this.sandPaused ? null : this.activeSand;
+    if (sand && !this.reachedBoss) {
+      for (const p of sand.tick(dt)) this.onSandPhase(p);
+    }
+    const wind = sand?.wind ?? 0;
+    // The wind adds to the day's omen drift instead of replacing it.
+    this.projectiles.gustDriftDegPerSec = sand?.driftDegPerSec ?? 0;
+    this.caravan?.update(realMs, wind, sand?.phase ?? 'calm');
+    this.sandFx?.update(realMs, wind, sand?.phase ?? 'calm');
+    if (this.hud?.ready) {
+      this.hud.setSand(sand ? sand.phase : null, sand?.phaseProgress ?? 0, wind, (sand?.phaseLeft ?? 0) / 1000);
+    }
+  }
+
+  /** The wave clock entered a phase: the first warning teaches the rule in one line. */
+  private onSandPhase(phase: SandPhase): void {
+    switch (phase) {
+      case 'warning':
+        if (!this.sandHintShown) {
+          this.sandHintShown = true;
+          this.hud.showToast('بادِ کاروان می‌آید', 'در طوفان شن تیر کج می‌شود — در آرامش رها کن');
+        }
+        services.audio.play('whoosh', 0.75);
+        services.haptics.play('light');
+        this.decor.gust(this, 700);
+        this.atmosphere.gust(700);
+        break;
+      case 'gust':
+        this.sandGust(1.15);
+        break;
+      case 'settle':
+        services.audio.play('whoosh', 0.4);
+        break;
+      case 'calm':
+        break;
+    }
+  }
+
+  /** The Desert Giant's clock entered a phase: the same rule, with the boss's shroud as the cue. */
+  private onBossSandPhase(phase: SandPhase): void {
+    switch (phase) {
+      case 'warning':
+        if (!this.bossSandHintShown) {
+          this.bossSandHintShown = true;
+          this.hud.showToast('غول در شن فرو رفت', 'باد که خوابید، سینه‌اش را بزن');
+        }
+        services.audio.play('whoosh', 0.8);
+        services.haptics.play('light');
+        this.decor.gust(this, 700);
+        this.atmosphere.gust(700);
+        break;
+      case 'gust':
+        this.sandGust(1.3);
+        break;
+      case 'settle':
+        services.audio.play('whoosh', 0.45);
+        break;
+      case 'calm':
+        services.haptics.play('tick');
+        break;
+    }
+  }
+
+  /** Shared gust punch: sound, haptics, banners and a short camera shake. */
+  private sandGust(volume: number): void {
+    services.audio.play('whoosh', volume);
+    services.haptics.play('medium');
+    this.decor.gust(this, 1500);
+    this.atmosphere.gust(1400);
+    this.cameras.main.shake(220, 0.0025, true);
+  }
+
+  /** Dev / `?qa=1`: the wind cycle, so the mobile smoke can read the safe window and the cue text. */
+  private exposeSandForTests(): void {
+    if (!import.meta.env.DEV && !new URLSearchParams(window.location.search).has('qa')) return;
+    (window as unknown as { __sand?: unknown }).__sand = {
+      era: this.era.id,
+      phase: () => this.activeSand?.phase ?? 'calm',
+      safe: () => this.activeSand?.safe ?? true,
+      drift: () => this.projectiles.gustDriftDegPerSec,
+      wind: () => this.activeSand?.wind ?? 0,
+      left: () => this.activeSand?.phaseLeft ?? 0,
+      cue: () => this.hud?.sandCueText ?? '',
+      cueVisible: () => this.hud?.sandCueVisible ?? false,
+      boss: () => this.reachedBoss,
+      hintShown: () => this.sandHintShown,
+    };
   }
 
   /** Dev / `?qa=1`: the elephant cycle, so an automated smoke test can read the telegraph state. */
