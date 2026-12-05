@@ -3,8 +3,9 @@ import { expect, test, type Page } from '@playwright/test';
 /**
  * Seljuk mobile regression: the caravan wind at 390×844 with touch.
  *
- * The run is shortened with the existing QA hooks (`?qa=1`, `?god=1`): the title tap, the neck of
- * the run, the boss setup and the finisher are all real input/gameplay. The smoke pins:
+ * This is a focused interaction smoke, not a survival playthrough. QA setup skips later waves,
+ * protects the hero during the boss interaction checks and seeds the finisher HP. The title tap,
+ * wind transitions, projectile interactions and finisher still use real gameplay. The smoke pins:
  * - the wave clock reaches warning → gust → calm and the HUD cue says so in words (not only hue);
  * - a calm-window arrow hurts the Desert Giant, while the same input during a gust is blocked;
  * - the real finisher reaches the Result screen with the Seljuk era and no uncaught page errors.
@@ -51,11 +52,19 @@ async function tapDesign(page: Page, touch: TouchDriver, x: number, y: number): 
 
 /** Waits for the boss to be up and in a calm window with enough time left to release. */
 async function waitForBossCalm(page: Page, minLeft = 5_200): Promise<void> {
-  await page.waitForFunction((min) => {
-    const w = window as unknown as { __sand?: any };
+  const state = await page.waitForFunction((min) => {
+    const w = window as unknown as { __game?: any; __sand?: any };
+    if (w.__game?.scene.getScene('Game')?.defeated || w.__game?.scene.isActive('Result')) {
+      return 'ended';
+    }
     return w.__sand?.boss() === true && w.__sand?.phase() === 'calm' &&
-      w.__sand?.safe() === true && w.__sand?.left() > min;
+      w.__sand?.safe() === true && w.__sand?.left() > min ? 'calm' : false;
   }, minLeft, { timeout: 20_000 });
+  try {
+    expect(await state.jsonValue(), 'The fight ended before the next calm window').toBe('calm');
+  } finally {
+    await state.dispose();
+  }
 }
 
 /**
@@ -212,14 +221,17 @@ test('Seljuk: wind cue, calm shot, gust block, finisher reaches Result', async (
   }, null, { timeout: 10_000 });
   expect(await page.evaluate(() => (window as any).__sand.cue())).toContain('آرام');
 
-  // QA setup: skip the rest of the waves, bring the Desert Giant up, and skip his cinematic.
-  await page.evaluate(() => {
+  // ?god=1 enables test-era selection, not invulnerability. The failed CI trace reached the
+  // defeat screen while this test waited for the next calm window. Protect the fixture from
+  // unrelated boss damage, without disabling his attacks or altering wind/aim/finisher logic.
+  await page.evaluate((protectionMs) => {
     const w = window as unknown as { __game: any };
     const gs = w.__game.scene.getScene('Game');
     gs.waves.stop();
     for (const e of gs.waves.enemies) e.vanish();
+    gs.hero.revive(protectionMs);
     gs.startBossIntro();
-  });
+  }, test.info().timeout);
   await page.waitForFunction(() => {
     const w = window as unknown as { __game?: any };
     return w.__game?.scene.getScene('Game').boss.inIntro === true;
