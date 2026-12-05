@@ -14,12 +14,14 @@
     "tunnel": "cloudflared tunnel --url http://localhost:5173",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:smoke": "playwright test",
     "size": "tsx scripts/size-report.ts"
   },
   "dependencies": {
     "phaser": "^3.90.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/node": "^24.13.6",
     "free-tex-packer-core": "^0.3.9",
     "sharp": "^0.35.4",
