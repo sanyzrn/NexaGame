@@ -223,15 +223,17 @@ test('Seljuk: wind cue, calm shot, gust block, finisher reaches Result', async (
 
   // ?god=1 enables test-era selection, not invulnerability. The failed CI trace reached the
   // defeat screen while this test waited for the next calm window. Protect the fixture from
-  // unrelated boss damage, without disabling his attacks or altering wind/aim/finisher logic.
-  await page.evaluate((protectionMs) => {
+  // unrelated boss damage without disabling attacks or altering wind/aim/finisher logic.
+  // A stagger calls Hero.hurt(), which overwrites the revive timer, so make the read-only
+  // invulnerability flag stable on this test's hero instead of relying on a mutable timer.
+  await page.evaluate(() => {
     const w = window as unknown as { __game: any };
     const gs = w.__game.scene.getScene('Game');
     gs.waves.stop();
     for (const e of gs.waves.enemies) e.vanish();
-    gs.hero.revive(protectionMs);
+    Object.defineProperty(gs.hero, 'invulnerable', { get: () => true });
     gs.startBossIntro();
-  }, test.info().timeout);
+  });
   await page.waitForFunction(() => {
     const w = window as unknown as { __game?: any };
     return w.__game?.scene.getScene('Game').boss.inIntro === true;
