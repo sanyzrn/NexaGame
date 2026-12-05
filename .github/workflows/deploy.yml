@@ -7,6 +7,9 @@ on:
       - 'index.html'
       - 'src/**'
       - 'public/**'
+      - 'scripts/**'
+      - 'tests/e2e/**'
+      - 'playwright.config.ts'
       - 'package.json'
       - 'package-lock.json'
       - 'vite.config.*'
@@ -23,8 +26,9 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       FTP_SERVER: ${{ secrets.FTP_SERVER }}
       FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
@@ -34,25 +38,12 @@ jobs:
       - name: Check out main
         uses: actions/checkout@v4
 
-      - name: Prepare distributable
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! -f package.json ]]; then
-            mkdir -p dist
-            cp index.html dist/index.html
-          else
-            echo 'Vite application detected; build follows.'
-          fi
-
       - name: Set up Node.js
-        if: hashFiles('package.json') != ''
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
       - name: Build Vite application
-        if: hashFiles('package.json') != ''
         shell: bash
         env:
           # Public Telegram build settings for t.me Mini App deep links. Set them as repository
@@ -91,12 +82,29 @@ jobs:
           fi
 
       - name: Preserve initial dependency lockfile
-        if: hashFiles('package.json') != ''
         uses: actions/upload-artifact@v4
         with:
           name: nexagame-package-lock
           path: package-lock.json
           retention-days: 3
+
+      # Playwright serves the same dist/ built above. A failed mobile smoke must stop publishing.
+      - name: Install the Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Mobile smoke gate before production upload
+        run: npm run test:smoke
+
+      - name: Upload the Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Publish only dist files over encrypted FTPS
         shell: bash
