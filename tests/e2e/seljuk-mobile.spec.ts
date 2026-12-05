@@ -49,6 +49,87 @@ async function tapDesign(page: Page, touch: TouchDriver, x: number, y: number): 
   await touch.end();
 }
 
+/** Waits for the boss to be up and in a calm window with enough time left to release. */
+async function waitForBossCalm(page: Page, minLeft = 5_200): Promise<void> {
+  await page.waitForFunction((min) => {
+    const w = window as unknown as { __sand?: any };
+    return w.__sand?.boss() === true && w.__sand?.phase() === 'calm' &&
+      w.__sand?.safe() === true && w.__sand?.left() > min;
+  }, minLeft, { timeout: 20_000 });
+}
+
+/**
+ * Fires a real touch at the Desert Giant's gem in the calm. If the browser stalls and the warning
+ * starts before release, it cancels the shot (the aim cancel is exactly what a drag-down does) and
+ * retries in the next calm. `finisher` also drops the boss to the scripted shortcut HP first.
+ */
+async function shootGemFromCalm(
+  page: Page,
+  touch: TouchDriver,
+  mode: 'damage' | 'finisher',
+): Promise<void> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await waitForBossCalm(page);
+    if (mode === 'finisher') {
+      await page.evaluate(() => {
+        const w = window as unknown as { __game: any };
+        const gs = w.__game.scene.getScene('Game');
+        const boss = gs.boss;
+        boss.brain.hp = Math.round(boss.brain.maxHp * 0.1) + 1;
+        gs.hud.setBossHp(boss.brain.hpPct);
+      });
+    }
+    const before = await page.evaluate(() => {
+      const w = window as unknown as { __game: any };
+      const gs = w.__game.scene.getScene('Game');
+      const p = gs.boss.gemPoint({ x: 0, y: 0 });
+      const cam = gs.cameras.main;
+      return {
+        hp: gs.boss.brain.hp,
+        x: (p.x - cam.worldView.x) * cam.zoom,
+        y: (p.y - cam.worldView.y) * cam.zoom,
+      };
+    });
+    const gem = await designToViewport(page, before.x, before.y);
+    await touch.start(gem.x, gem.y);
+    let aiming = false;
+    try {
+      await page.waitForFunction(() => {
+        const w = window as unknown as { __game?: any };
+        return w.__game?.scene.getScene('Game').aim.aiming === true;
+      }, null, { timeout: 4_000 });
+      aiming = true;
+    } catch {
+      // The tap landed on an overlay: lift and retry.
+    }
+    if (!aiming) {
+      await touch.end();
+      continue;
+    }
+    const stillSafe = await page.evaluate(() => {
+      const w = window as unknown as { __game: any; __sand: any };
+      const gs = w.__game.scene.getScene('Game');
+      return gs.aim.aiming && w.__sand.safe() && w.__sand.left() > 1_800;
+    });
+    if (!stillSafe) {
+      await page.evaluate(() => {
+        const w = window as unknown as { __game: any };
+        w.__game.scene.getScene('Game').aim.cancel();
+      });
+      await touch.end();
+      continue;
+    }
+    await touch.end();
+    const landed = await page.waitForFunction(({ mode, hp }) => {
+      const w = window as unknown as { __game?: any };
+      const gs = w.__game?.scene.getScene('Game');
+      return mode === 'finisher' ? !!gs?.finisher && gs.finisher.phase === 'waiting' : gs?.boss.brain.hp < hp;
+    }, { mode, hp: before.hp }, { timeout: 5_000 }).then(() => true).catch(() => false);
+    if (landed) return;
+  }
+  throw new Error('gem shot did not land in a calm window after three tries');
+}
+
 test('Seljuk: wind cue, calm shot, gust block, finisher reaches Result', async ({ page }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
@@ -143,43 +224,21 @@ test('Seljuk: wind cue, calm shot, gust block, finisher reaches Result', async (
     const w = window as unknown as { __game?: any };
     return w.__game?.scene.getScene('Game').boss.inIntro === true;
   }, null, { timeout: 20_000 });
-  await page.evaluate(() => {
-    const w = window as unknown as { __game: any };
-    w.__game.scene.getScene('Game').boss.skipIntro();
-  });
+  // Let the cinematic finish naturally: a skip can race the intro's camera tween. The shortcut is
+  // the wave/HP setup, not the camera.
   await page.waitForFunction(() => {
     const w = window as unknown as { __game?: any };
     const gs = w.__game?.scene.getScene('Game');
     const hs = w.__game?.scene.getScene('Hud');
-    return gs?.boss.brain.state === 'phase1' && hs?.bar && hs.bar.y > 200;
+    const cam = gs?.cameras.main;
+    // The intro's zoom/pan is still returning while brain.state is already phase1; aiming at a
+    // moving camera-space gem would read an old screen point. Let the camera settle first.
+    return gs?.boss.brain.state === 'phase1' && hs?.bar && hs.bar.y > 200 &&
+      !!cam && Math.abs(cam.zoom - 1) < 0.01 && Math.abs(cam.worldView.x) < 2 && Math.abs(cam.worldView.y) < 2;
   }, null, { timeout: 20_000 });
 
   // The boss starts in the calm and carries the same cue; aim at the chest gem with a real touch.
-  // Start the shot at the top of a calm window: a late-window arrow could reach him as the gust
-  // warning begins, which would test the block rather than the clean hit.
-  await page.waitForFunction(() => {
-    const w = window as unknown as { __sand?: any };
-    return w.__sand?.boss() === true && w.__sand?.phase() === 'calm' &&
-      w.__sand?.safe() === true && w.__sand?.left() > 4_500;
-  }, null, { timeout: 15_000 });
-  const before = await page.evaluate(() => {
-    const w = window as unknown as { __game: any };
-    const gs = w.__game.scene.getScene('Game');
-    const p = gs.boss.gemPoint({ x: 0, y: 0 });
-    const cam = gs.cameras.main;
-    return { hp: gs.boss.brain.hp, x: (p.x - cam.worldView.x) * cam.zoom, y: (p.y - cam.worldView.y) * cam.zoom };
-  });
-  const gem = await designToViewport(page, before.x, before.y);
-  await touch.start(gem.x, gem.y);
-  await page.waitForFunction(() => {
-    const w = window as unknown as { __game?: any };
-    return w.__game?.scene.getScene('Game').aim.aiming === true;
-  }, null, { timeout: 5_000 });
-  await touch.end();
-  await page.waitForFunction((hp) => {
-    const w = window as unknown as { __game?: any };
-    return w.__game?.scene.getScene('Game').boss.brain.hp < hp;
-  }, before.hp, { timeout: 8_000 });
+  await shootGemFromCalm(page, touch, 'damage');
 
   // The same shot during the gust must not hurt him, and the target reports the block.
   await page.waitForFunction(() => {
@@ -220,39 +279,8 @@ test('Seljuk: wind cue, calm shot, gust block, finisher reaches Result', async (
   const afterWaste = await page.evaluate(() => (window as any).__game.scene.getScene('Game').boss.brain.hp);
   expect(afterWaste).toBe(blocked.hp);
 
-  // Put him at the finisher floor during the next calm and let the real arrow start it.
-  // A fresh, full calm: setup + aim + flight must finish before the warning, or the finisher arrow
-  // would be blocked by the gust (the mechanic working as intended).
-  await page.waitForFunction(() => {
-    const w = window as unknown as { __sand?: any };
-    return w.__sand?.phase() === 'calm' && w.__sand?.left() > 5_000;
-  }, null, { timeout: 20_000 });
-  await page.evaluate(() => {
-    const w = window as unknown as { __game: any };
-    const gs = w.__game.scene.getScene('Game');
-    const boss = gs.boss;
-    boss.brain.hp = Math.round(boss.brain.maxHp * 0.1) + 1;
-    gs.hud.setBossHp(boss.brain.hpPct);
-  });
-  const floor = await page.evaluate(() => {
-    const w = window as unknown as { __game: any };
-    const gs = w.__game.scene.getScene('Game');
-    const p = gs.boss.gemPoint({ x: 0, y: 0 });
-    const cam = gs.cameras.main;
-    return { x: (p.x - cam.worldView.x) * cam.zoom, y: (p.y - cam.worldView.y) * cam.zoom };
-  });
-  const finisherGem = await designToViewport(page, floor.x, floor.y);
-  await touch.start(finisherGem.x, finisherGem.y);
-  await page.waitForFunction(() => {
-    const w = window as unknown as { __game?: any };
-    return w.__game?.scene.getScene('Game').aim.aiming === true;
-  }, null, { timeout: 5_000 });
-  await touch.end();
-  await page.waitForFunction(() => {
-    const w = window as unknown as { __game?: any };
-    const gs = w.__game?.scene.getScene('Game');
-    return !!gs?.finisher && gs.finisher.phase === 'waiting';
-  }, null, { timeout: 8_000 });
+  // Put him at the finisher floor during a fresh calm and let the real arrow start it.
+  await shootGemFromCalm(page, touch, 'finisher');
 
   const ring = await designToViewport(page, FINISHER_RING.x, FINISHER_RING.y);
   await touch.start(ring.x, ring.y);
