@@ -17,6 +17,8 @@ import { PowerButton } from '../ui/PowerButton';
 import { RescueSpirit } from '../ui/RescueSpirit';
 import { SparkFlight } from '../ui/SparkFlight';
 import { TeamToasts, type TeamGate } from '../ui/TeamToasts';
+import { WindCue } from '../ui/WindCue';
+import type { SandPhase } from '../systems/sandRules';
 import { UI, bannerTex, barFillTex, gradientText, shineTex } from '../ui/kit';
 import { faDigits, faMultiplier, faNum } from '../utils/fa';
 import type { GameScene } from './GameScene';
@@ -65,6 +67,8 @@ export class HudScene extends Phaser.Scene {
   private toastTitle!: Phaser.GameObjects.Text;
   private toastSub!: Phaser.GameObjects.Text;
   private toastShine!: Phaser.GameObjects.Image;
+  /** The Seljuk caravan-wind cue (hidden in every other era). */
+  private wind!: WindCue;
   /** The run is over (the Result screen owns the screen). */
   private ended = false;
   private skip: Button | null = null;
@@ -128,6 +132,7 @@ export class HudScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-Q', () => this.power.fire());
     this.buildToast();
     this.buildTriple();
+    this.wind = new WindCue(this, DESIGN_W - 160, DESIGN_H - 118, Z.top);
 
     // Safe areas: notches, and Telegram's own controls in fullscreen.
     const relayout = () => this.applySafeArea();
@@ -265,6 +270,7 @@ export class HudScene extends Phaser.Scene {
   /** The run is over: toasts leave, the HUD fades, the Result screen takes over. */
   endRun(): void {
     this.ended = true;
+    this.wind.hide();
     this.toasts.dismissAll();
     this.hideSkip();
     this.tweens.add({ targets: this.cameras.main, alpha: 0, duration: 500, delay: 200 });
@@ -372,6 +378,20 @@ export class HudScene extends Phaser.Scene {
 
   setHearts(n: number, animate = true): void {
     this.hearts.set(n, animate);
+  }
+
+  /** The caravan wind: null hides the cue (other eras, title, result). */
+  setSand(phase: SandPhase | null, progress = 0, strength = 0, seconds = 0): void {
+    this.wind?.set(phase, progress, strength, seconds);
+  }
+
+  /** The visible wind word, for the mobile smoke test (text + shape, not colour alone). */
+  get sandCueText(): string {
+    return this.wind?.text ?? '';
+  }
+
+  get sandCueVisible(): boolean {
+    return this.wind?.visible ?? false;
   }
 
   // ---------------------------------------------------------------- سه‌تیر charges
@@ -583,6 +603,7 @@ export class HudScene extends Phaser.Scene {
     this.stream.update(ms);
     this.sparks.update(ms);
     this.combo.update(ms);
+    this.wind.update(ms);
     this.updateBossBar(ms);
   }
 
@@ -629,6 +650,7 @@ export class HudScene extends Phaser.Scene {
     // Bottom row (power orb, skip): above a home bar.
     this.safeBottom = bottom;
     this.power?.root.setY(FEEL.powers.button.y - bottom);
+    this.wind?.relayout(bottom);
     this.skip?.setY(DESIGN_H - 90 - bottom);
     if (top === this.safeTop && this.pause.y === PAUSE.y + top) return;
     this.safeTop = top;

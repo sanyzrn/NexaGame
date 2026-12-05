@@ -152,6 +152,8 @@ export class ProjectileSystem {
 
   /** A wind across the arena (the omen of the day): arrows curve by this many deg/s. */
   driftDegPerSec = 0;
+  /** The Seljuk sand gust, added on top of the day's wind (0 outside a gust). */
+  gustDriftDegPerSec = 0;
   /** Ricochets one arrow may take («کمانِ رستم» raises it for the run). */
   maxBounces = BALANCE.arrow.maxBounces;
   /** Brazier flames: an arrow passing within r of a flame centre catches fire. */
@@ -300,9 +302,10 @@ export class ProjectileSystem {
 
   private step(a: Arrow, distance: number): void {
     const r = BALANCE.arrow.radius;
-    if (this.driftDegPerSec !== 0) {
-      // The day's wind: a gentle constant curve (deg rotated over this frame's travel time).
-      const ang = Phaser.Math.DegToRad(this.driftDegPerSec) * (distance / Math.max(1, a.speed));
+    const drift = this.driftDegPerSec + this.gustDriftDegPerSec;
+    if (drift !== 0) {
+      // The day's wind plus the sand gust: a constant curve over this frame's travel time.
+      const ang = Phaser.Math.DegToRad(drift) * (distance / Math.max(1, a.speed));
       const next = Math.atan2(a.dy, a.dx) + ang;
       a.dx = Math.cos(next);
       a.dy = Math.sin(next);

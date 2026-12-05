@@ -188,6 +188,47 @@ const GHAZNAVID_WAVES: readonly WaveDef[] = [
   ] },
 ];
 
+/**
+ * Seljuk waves — the caravan at the caravanserai. The era's one rule is the caravan wind: a
+ * telegraph, a gust that bends arrows, then a clean window. Wave one gives the player a slow
+ * vanguard and a full cycle to read; later waves put the gust between the player and a more
+ * urgent target (slingers, then armored plates, then the whole camp at once). No escort AI: the
+ * caravan is the fixed thing being defended, and the wind is the clock.
+ */
+const SELJUK_WAVES: readonly WaveDef[] = [
+  // 1 — a thin vanguard in the calm; the first gust interrupts a comfortable shot.
+  { spawns: [
+    { at: 0, type: 'imp', count: 3, every: 1000, x: [0.25, 0.5, 0.75] },
+    { at: 4500, type: 'imp', count: 2, every: 900, x: [0.35, 0.65] },
+    { at: 8000, type: 'flyer', count: 2, every: 1100, x: [0.3, 0.7] },
+    { at: 12000, type: 'imp', count: 2, every: 800, x: [0.2, 0.8] },
+  ] },
+  // 2 — slingers and fliers split attention; the gust arrives mid-volley.
+  { spawns: [
+    { at: 0, type: 'imp', count: 4, every: 750, x: [0.2, 0.4, 0.6, 0.8] },
+    { at: 2500, type: 'slinger', count: 2, every: 1400, x: [0.18, 0.82] },
+    { at: 6000, type: 'flyer', count: 3, every: 900, x: [0.25, 0.5, 0.75] },
+    { at: 10000, type: 'imp', count: 3, every: 700, x: [0.3, 0.5, 0.7] },
+  ] },
+  // 3 — the caravan's iron plates and naphtha jars: spend the calm on the right target.
+  { spawns: [
+    { at: 0, type: 'shield', armored: true, x: 0.5 },
+    { at: 2500, type: 'imp', count: 3, every: 800, x: [0.22, 0.5, 0.78] },
+    { at: 5000, type: 'bomber', count: 2, every: 3200, x: [0.3, 0.7] },
+    { at: 8000, type: 'wraith', count: 2, every: 2400, x: [0.4, 0.6] },
+    { at: 12000, type: 'flyer', count: 2, every: 1000, x: [0.25, 0.75] },
+  ] },
+  // 4 — the worst night at the caravanserai: everything at once, two gusts long.
+  { spawns: [
+    { at: 0, type: 'imp', count: 6, every: 600, x: [0.2, 0.35, 0.5, 0.65, 0.8, 0.5] },
+    { at: 3000, type: 'shield', armored: true, count: 2, every: 3000, x: [0.32, 0.68], elite: 0.25 },
+    { at: 5500, type: 'slinger', count: 2, every: 1800, x: [0.18, 0.82] },
+    { at: 8000, type: 'bomber', count: 2, every: 3000, x: [0.4, 0.6] },
+    { at: 11000, type: 'wraith', count: 3, every: 1600, x: [0.25, 0.5, 0.75] },
+    { at: 14000, type: 'flyer', count: 3, every: 800, x: [0.2, 0.5, 0.8] },
+  ] },
+];
+
 const sharedEra = (skin: string, id: string, name: string, year: string, yearNum: number, place: string, bossName: string, weapon: string, arrival: string, testTint: number): EraDef => ({
   id, name, year, yearNum, place, bossName, weapon, arrival,
   rule: 'نبرد آزمایشی با موج‌های مشترک',
@@ -290,7 +331,25 @@ export const ERAS: readonly EraDef[] = [
     waves: GHAZNAVID_WAVES,
     playable: true,
   },
-  sharedEra('e6', 'seljuk', 'سلجوقی', '۱۰۳۷ میلادی', 1037, 'کاروانسرای کویر', 'غول بیابان', 'تیر نفتی', 'کاروان‌ها در خطرند', 0xc8a040),
+  {
+    id: 'seljuk',
+    name: 'سلجوقی',
+    year: '۱۰۳۷ میلادی',
+    yearNum: 1037,
+    place: 'کاروانسرای کویر',
+    bossName: 'غول بیابان',
+    weapon: 'تیر نفتی',
+    rule: 'بادِ کاروان: در طوفان شن تیر کج می‌شود؛ در آرامش رها کن',
+    arrival: 'کاروان‌ها در خطرند…',
+    skin: 'e6',
+    testTint: 0xc8a040,
+    grade: { top: '#f0cc8a', mid: '#c08a4a', bottom: '#2e160c', alpha: 0.2 },
+    mods: { scoreMul: 1.4 },
+    hpScale: 1.32,
+    bossHpScale: 1.35,
+    waves: SELJUK_WAVES,
+    playable: true,
+  },
   sharedEra('e7', 'khwarazmian', 'خوارزمشاهی', '۱۰۷۷ میلادی', 1077, 'دروازهٔ گرگانج', 'دیو یخ‌زده', 'کمان استپ', 'باد سرد از شمال می‌وزد', 0x6aa0c8),
   sharedEra('e8', 'ilkhanate', 'ایلخانی', '۱۲۵۶ میلادی', 1256, 'رصدخانهٔ مراغه', 'دیو ستاره‌خوار', 'کمان رصدگر', 'خواجه نصیر ستاره‌ها را می‌شمارد…', 0x4a4aa0),
   sharedEra('e9', 'timurid', 'تیموری', '۱۳۷۰ میلادی', 1370, 'باغ‌های هرات', 'دیو مینیاتور', 'کمان زرنگار', 'هرات شهر نگارگران است', 0x2a7ab0),

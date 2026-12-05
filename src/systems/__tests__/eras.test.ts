@@ -3,6 +3,7 @@ import { ERA_COUNT, ERA_SKINS, MANIFEST_BY_KEY, SKINNABLE_KEYS } from '../../ass
 import { DIFFICULTIES } from '../../data/difficulty';
 import { BALANCE } from '../../config/balance';
 import { ERAS, combineMods } from '../../data/eras';
+import { ENEMIES } from '../../data/entities';
 import { WAVES, scheduleWave } from '../../data/waves';
 
 describe('eras', () => {
@@ -30,6 +31,22 @@ describe('eras', () => {
       expect(wave.filter((spawn) => spawn.armored).every((spawn) => spawn.type === 'shield')).toBe(true);
     }
     expect(waves[3].filter((spawn) => spawn.armored)).toHaveLength(2);
+  });
+
+  it('gives the Seljuk era four distinct waves built around the caravan wind', () => {
+    const era = ERAS.find((e) => e.id === 'seljuk')!;
+    expect(era.waves).not.toBe(WAVES);
+    expect(era.waves).toHaveLength(4);
+    const waves = era.waves.map((wave) => scheduleWave(wave, () => 0.5));
+    for (const wave of waves) {
+      expect(wave.length).toBeGreaterThan(0);
+      for (const spawn of wave) expect(ENEMIES[spawn.type]).toBeDefined();
+    }
+    // Introduce the basic target, then add the pressure pieces one at a time.
+    expect(waves[0].some((s) => s.type === 'imp')).toBe(true);
+    expect(waves[1].some((s) => s.type === 'slinger')).toBe(true);
+    expect(waves[2].some((s) => s.type === 'shield' && s.armored)).toBe(true);
+    expect(waves[3].some((s) => s.type === 'wraith')).toBe(true);
   });
 
   it('only use skin prefixes that the manifest knows, with every skinnable key registered', () => {
