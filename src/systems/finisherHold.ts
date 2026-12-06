@@ -2,7 +2,7 @@
  * The finisher's touch rules, kept free of Phaser so they can be tested without a browser.
  *
  * A press starts the charge only once the ring is ready. A press that begins during the ring's
- * intro is remembered instead: if it is still held when the ring becomes ready, the charge starts
+ * intro is remembered only when the caller opts in: if it is still held when the ring becomes ready, the charge starts
  * then, never earlier. Releasing it (the browser reports a cancelled touch as a release too) or
  * leaving the scene forgets it. Only a new press can be remembered, so a touch that was already
  * down before the finisher existed is never inherited.
@@ -26,16 +26,17 @@ export class FinisherHold {
   }
 
   /**
-   * A new touch on the arena. `'start'` begins the charge now, `'pending'` remembers the touch
+   * A new input on the arena. `'start'` begins the charge now, `'pending'` remembers the touch
    * until the ring is ready, and `null` ignores it (another touch already owns the finisher).
    */
-  press(id: number, ringIn: number): 'start' | 'pending' | null {
+  press(id: number, ringIn: number, bufferIntro: boolean): 'start' | 'pending' | null {
     if (this.holding !== -1) return null;
     if (ringIn >= READY_RING_IN) {
+      this.pending = -1;
       this.holding = id;
       return 'start';
     }
-    if (this.pending !== -1) return null;
+    if (!bufferIntro || this.pending !== -1) return null;
     this.pending = id;
     return 'pending';
   }

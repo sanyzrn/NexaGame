@@ -11,6 +11,8 @@ import { FinisherHold } from './finisherHold';
 
 /** What the finisher needs from the world. */
 export interface FinisherHost {
+  /** Opt in to buffering a new touch during the intro; ready presses are unchanged. */
+  readonly bufferIntroTouch?: boolean;
   /** Ring centre in screen px (the hero's chest; the camera is at rest while charging). */
   ringCenter(): { x: number; y: number };
   /** 0..1 as segments light (the bow can start glowing). */
@@ -91,6 +93,7 @@ export class TeamFinisher {
     scene.events.on(Phaser.Scenes.Events.UPDATE, this.onUpdate);
     scene.input.on(Phaser.Input.Events.POINTER_DOWN, this.down, this);
     scene.input.on(Phaser.Input.Events.POINTER_UP, this.up, this);
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, this.detachInput, this);
   }
 
   get segments(): number {
@@ -98,14 +101,19 @@ export class TeamFinisher {
   }
 
   destroy(): void {
+    this.detachInput();
+    for (const o of this.items) o.destroy();
+    for (const s of this.spirits) s.c.destroy();
+    this.title.destroy();
+  }
+
+  private detachInput(): void {
     this.scene.events.off(Phaser.Scenes.Events.UPDATE, this.onUpdate);
+    this.scene.events.off(Phaser.Scenes.Events.SHUTDOWN, this.detachInput, this);
     this.scene.input.off(Phaser.Input.Events.POINTER_DOWN, this.down, this);
     this.scene.input.off(Phaser.Input.Events.POINTER_UP, this.up, this);
     this.hold.cancel();
     this.pendingTouch = null;
-    for (const o of this.items) o.destroy();
-    for (const s of this.spirits) s.c.destroy();
-    this.title.destroy();
   }
 
   // ---------------------------------------------------------------- input
@@ -113,7 +121,8 @@ export class TeamFinisher {
   private down(p: Phaser.Input.Pointer): void {
     if (this.phase !== 'waiting') return;
     if (this.scene.input.hitTestPointer(p).length > 0) return;
-    const pressed = this.hold.press(p.id, this.ringIn);
+    const bufferIntro = this.host.bufferIntroTouch === true && p.wasTouch;
+    const pressed = this.hold.press(p.id, this.ringIn, bufferIntro);
     if (pressed === 'pending') this.pendingTouch = p;
     else if (pressed === 'start') this.beginHold();
   }
@@ -135,6 +144,7 @@ export class TeamFinisher {
 
   /** A waiting press took hold: the ring starts lighting, one segment per teammate. */
   private beginHold(): void {
+    this.pendingTouch = null;
     this.phase = 'holding';
     this.prompt.setText(this.def.holdPrompt);
   }
