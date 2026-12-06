@@ -1535,6 +1535,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
 
     this.hud.dismissToasts();
     this.finisher = new TeamFinisher(this.hud, FINISHERS.arash, this.hud.finisherMembers(), {
+      bufferIntroTouch: this.era.id === 'seljuk',
       ringCenter: () => ({ x: this.hero.x, y: this.hero.y - F.ringLift }),
       onProgress: (k) => this.hero.setBlazing(k * 0.5),
       onReady: () => {

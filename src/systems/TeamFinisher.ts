@@ -7,9 +7,12 @@ import { services } from '../services';
 import { avatarTex } from '../ui/avatar';
 import { gradientText } from '../ui/kit';
 import { easeOutBack, easeInOutSine } from '../utils/ease';
+import { FinisherHold } from './finisherHold';
 
 /** What the finisher needs from the world. */
 export interface FinisherHost {
+  /** Opt in to buffering a new touch during the intro; ready presses are unchanged. */
+  readonly bufferIntroTouch?: boolean;
   /** Ring centre in screen px (the hero's chest; the camera is at rest while charging). */
   ringCenter(): { x: number; y: number };
   /** 0..1 as segments light (the bow can start glowing). */
@@ -56,7 +59,9 @@ export class TeamFinisher {
   private t = 0;
   private ringIn = 0;
   private collapse = -1;
-  private pointerId = -1;
+  private readonly hold = new FinisherHold();
+  /** A press during the intro, kept while it is held so the ring can start the charge. */
+  private pendingTouch: Phaser.Input.Pointer | null = null;
   private readonly cx: number;
   private readonly cy: number;
   private readonly onUpdate: (time: number, delta: number) => void;
@@ -88,6 +93,7 @@ export class TeamFinisher {
     scene.events.on(Phaser.Scenes.Events.UPDATE, this.onUpdate);
     scene.input.on(Phaser.Input.Events.POINTER_DOWN, this.down, this);
     scene.input.on(Phaser.Input.Events.POINTER_UP, this.up, this);
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, this.detachInput, this);
   }
 
   get segments(): number {
@@ -95,31 +101,52 @@ export class TeamFinisher {
   }
 
   destroy(): void {
-    this.scene.events.off(Phaser.Scenes.Events.UPDATE, this.onUpdate);
-    this.scene.input.off(Phaser.Input.Events.POINTER_DOWN, this.down, this);
-    this.scene.input.off(Phaser.Input.Events.POINTER_UP, this.up, this);
+    this.detachInput();
     for (const o of this.items) o.destroy();
     for (const s of this.spirits) s.c.destroy();
     this.title.destroy();
   }
 
+  private detachInput(): void {
+    this.scene.events.off(Phaser.Scenes.Events.UPDATE, this.onUpdate);
+    this.scene.events.off(Phaser.Scenes.Events.SHUTDOWN, this.detachInput, this);
+    this.scene.input.off(Phaser.Input.Events.POINTER_DOWN, this.down, this);
+    this.scene.input.off(Phaser.Input.Events.POINTER_UP, this.up, this);
+    this.hold.cancel();
+    this.pendingTouch = null;
+  }
+
   // ---------------------------------------------------------------- input
 
   private down(p: Phaser.Input.Pointer): void {
-    if (this.phase !== 'waiting' || this.ringIn < 0.6) return;
+    if (this.phase !== 'waiting') return;
     if (this.scene.input.hitTestPointer(p).length > 0) return;
-    this.pointerId = p.id;
-    this.phase = 'holding';
-    this.prompt.setText(this.def.holdPrompt);
+    const bufferIntro = this.host.bufferIntroTouch === true && p.wasTouch;
+    const pressed = this.hold.press(p.id, this.ringIn, bufferIntro);
+    if (pressed === 'pending') this.pendingTouch = p;
+    else if (pressed === 'start') this.beginHold();
   }
 
   private up(p: Phaser.Input.Pointer): void {
-    if (p.id !== this.pointerId || (this.phase !== 'holding' && this.phase !== 'ready')) return;
+    const ended = this.hold.release(p.id);
+    if (ended === 'forget') {
+      this.pendingTouch = null;
+      return;
+    }
+    if (ended !== 'release') return;
+    this.pendingTouch = null;
     const full = this.phase === 'ready';
     this.phase = 'done';
     this.collapse = 0;
     this.scene.tweens.add({ targets: [this.prompt, this.title], alpha: 0, duration: 250 });
     this.host.onRelease(full);
+  }
+
+  /** A waiting press took hold: the ring starts lighting, one segment per teammate. */
+  private beginHold(): void {
+    this.pendingTouch = null;
+    this.phase = 'holding';
+    this.prompt.setText(this.def.holdPrompt);
   }
 
   // ---------------------------------------------------------------- update
@@ -130,6 +157,11 @@ export class TeamFinisher {
     this.pulse = Math.max(0, this.pulse - ms / 380);
     const n = this.segments;
 
+    // A press held through the intro starts charging as soon as the ring is ready, not before.
+    if (this.phase === 'waiting' && this.pendingTouch) {
+      if (this.hold.tick(this.ringIn, this.pendingTouch.isDown) === 'start') this.beginHold();
+      if (this.hold.pendingId === -1) this.pendingTouch = null;
+    }
     if (this.phase === 'holding') {
       this.holdMs += ms;
       const want = Math.min(n, Math.floor(this.holdMs / this.def.segmentMs) + 1);
