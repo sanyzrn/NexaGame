@@ -193,9 +193,11 @@ export class Boss {
     this.lurk = { x: A.x, y: A.lurk.y, s: A.lurk.scale };
     // The war elephant is taller than the other Divs: at the shared anchor his neck, the barding
     // opening and the wind-up ring sit behind the boss bar on a phone. The Desert Giant's chest
-    // gem has the same problem (the calm rune must be seen). Both stand a little lower so the one
-    // cue the fight is built on stays visible. Other eras keep their exact placement.
-    this.fight = { x: A.x, y: A.fight.y + (this.elephant || this.seljuk ? 230 : 0), s: A.fight.scale };
+    // gem has the same problem (the calm rune must be seen), and so does the Frozen Div's ice
+    // heart: its shell, ring and shards must clear the bar in the open window. All three stand a
+    // little lower so the one cue the fight is built on stays visible, with the body, the gem art
+    // and the hit zone moving together. Other eras keep their exact placement.
+    this.fight = { x: A.x, y: A.fight.y + (this.elephant || this.seljuk || this.khwarazmian ? 230 : 0), s: A.fight.scale };
     Object.assign(this.place, this.lurk);
 
     this.body = new BendSprite(scene, this.place.x, this.place.y, BOSS.poses.idle, { rows: 12 });

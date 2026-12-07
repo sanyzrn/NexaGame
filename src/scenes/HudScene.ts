@@ -448,6 +448,12 @@ export class HudScene extends Phaser.Scene {
     this.tweens.add({ targets: this.toastShine, x: 520, alpha: { from: 0.7, to: 0 }, duration: 700, delay: 260, ease: 'Sine.easeInOut' });
   }
 
+  /** Drop the current toast at once: the next phase's cue replaces it. */
+  clearToast(): void {
+    this.tweens.killTweensOf([this.toast, this.toastShine]);
+    this.toast.setVisible(false);
+  }
+
   // ---------------------------------------------------------------- headlines
 
   /**

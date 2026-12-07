@@ -1157,6 +1157,9 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       return;
     }
     if (phase === 'open') {
+      // The thaw hint described the previous phase. Once the heart opens, only the open window's
+      // cue stays on screen; a lingering "it will open in a moment" would contradict it.
+      this.hud.clearToast();
       services.audio.play('barrierUp', 0.8);
       services.haptics.play('medium');
       this.fx.ring(point.x, point.y, 0x9fe8ff, 0.55, 5, 460);
