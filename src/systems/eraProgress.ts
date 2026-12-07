@@ -65,11 +65,20 @@ export function selectEra(index: number): boolean {
 }
 
 /**
+ * `?era=<id>` plays that chapter without touching the campaign (QA, direct links). Unlike a
+ * selection from the era wall, it never opens the next era — so a direct QA win can never grant
+ * campaign progress.
+ */
+export function isDirectEntry(): boolean {
+  return !choseCampaignEra && urlEra() >= 0;
+}
+
+/**
  * The boss of `era` fell: opens the next era. Returns the next era if it is playable (the
  * time jump can take the player there), otherwise null («به‌زودی»).
  */
 export function completeEra(era: EraDef): EraDef | null {
-  if (isEraTestMode()) return null;
+  if (isEraTestMode() || isDirectEntry()) return null;
   const i = ERAS.indexOf(era);
   const next = ERAS[i + 1];
   if (!next) return null;

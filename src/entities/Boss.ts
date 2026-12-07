@@ -14,6 +14,7 @@ import { BossBrain, type BossEvent } from '../systems/bossBrain';
 import { ELEPHANT, ElephantCycle, type ElephantPhase } from '../systems/elephantRules';
 import { LIBRARY, WardWindow, wardReply } from '../systems/libraryRules';
 import { SAND_BOSS, SandCycle, type SandPhase } from '../systems/sandRules';
+import { IceHeart, ICE_HEART, iceShotRule, type IcePhase } from '../systems/iceRules';
 import type { ArrowHit, HitOutcome, LockOn, Target } from '../systems/ProjectileSystem';
 import type { TimeCtl } from '../systems/TimeCtl';
 import { bump, easeInExpo, easeInOutSine, easeOutBack, easeOutCubic, Spring } from '../utils/ease';
@@ -61,6 +62,8 @@ export class Boss {
   private readonly elephant = this.era.id === 'ghaznavid';
   /** The Desert Giant: a sandstorm clock that wraps his chest gem and then uncovers it. */
   private readonly seljuk = this.era.id === 'seljuk';
+  /** The Frozen Div: an ice shell that thaws open, and only a bank shot pays in full. */
+  private readonly khwarazmian = this.era.id === 'khwarazmian';
   private readonly anatomy = this.sasanian ? ZAHHAK : this.elephant ? GHAZNAVID : this.seljuk ? SELJUK : BOSS;
   readonly brain = new BossBrain({
     ...BALANCE.boss,
@@ -71,11 +74,15 @@ export class Boss {
     ...(this.elephant ? { armorAtPct: 0, stunMs: 1, startsArmored: false } : {}),
     // The Desert Giant has no barrier either; the sandstorm is its whole defensive rule.
     ...(this.seljuk ? { armorAtPct: 0, stunMs: 1, startsArmored: false } : {}),
+    // The Frozen Div has no barrier: the ice heart's thaw is its whole defensive rule.
+    ...(this.khwarazmian ? { armorAtPct: 0, stunMs: 1, startsArmored: false } : {}),
   }, FINISHERS.arash);
   /** The War Elephant Div's charge cycle (guard → wind-up → charge → crash/reel). */
   readonly elephantCycle = new ElephantCycle();
   /** The Desert Giant's wind clock: calm → warning → gust → settle. */
   readonly sandCycle = new SandCycle(SAND_BOSS);
+  /** The Frozen Div's ice heart: sealed → thaw (telegraph) → open (the weak window). */
+  readonly iceHeart = new IceHeart(ICE_HEART);
   serpentMouth(index: number): Point {
     const mouth = ZAHHAK.serpents[index];
     return this.body.worldPoint(mouth.x, mouth.y, { x: 0, y: 0 });
@@ -104,6 +111,8 @@ export class Boss {
   readonly onElephant = new Signal<ElephantPhase>();
   /** The Desert Giant's wind clock changed phase: the scene answers with sound and the HUD cue. */
   readonly onSand = new Signal<SandPhase>();
+  /** The Frozen Div's heart changed phase (the scene answers with its own cue). */
+  readonly onIcePhase = new Signal<IcePhase>();
 
   private readonly body: BendSprite;
   private readonly wallOcc: Phaser.GameObjects.Image[] = [];
@@ -116,6 +125,8 @@ export class Boss {
   private readonly elephantGfx: Phaser.GameObjects.Graphics;
   /** The Desert Giant's coded sand veil and calm-window rune. */
   private readonly sandGfx: Phaser.GameObjects.Graphics;
+  /** The Frozen Div's coded ice shell over the heart (the fallback while e7 boss art is missing). */
+  private readonly iceGfx: Phaser.GameObjects.Graphics;
   private readonly sandMotes: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly weak = new WardWindow(LIBRARY.exposeMs);
   private readonly eyes: Phaser.GameObjects.Image[];
@@ -167,6 +178,7 @@ export class Boss {
   private lastGem = false;
   private lastExposed = false;
   private lastNeck = false;
+  private lastIceBank = false;
   private hidden = false;
   /** The eye glows (the title lifts copies of them above its dusk grade). */
   get eyeGlows(): readonly Phaser.GameObjects.Image[] {
@@ -196,12 +208,19 @@ export class Boss {
     this.weakHalo = glow(0xffb060, DEPTH.boss + 2).setVisible(false);
     this.elephantGfx = scene.add.graphics().setDepth(DEPTH.boss + 2).setVisible(this.elephant);
     this.sandGfx = scene.add.graphics().setDepth(DEPTH.boss + 2.2).setVisible(this.seljuk);
+    this.iceGfx = scene.add.graphics().setDepth(DEPTH.boss + 2.4).setVisible(this.khwarazmian);
     if (this.seljuk) {
       // The Desert Giant's gem is turquoise: the calm window has a different signature from every
       // other Div's red heart, while the shroud/rune shapes carry the cue without relying on hue.
       this.gemHalo.setTint(0x40e0d0);
       this.gemCore.setTint(0xd8fff8);
       this.weakHalo.setTint(0x40e0d0);
+    } else if (this.khwarazmian) {
+      // The Frozen Div's heart is a pale blue crystal; the shell shape, the cracks and the thaw
+      // ring carry the read on a small screen without depending on colour alone.
+      this.gemHalo.setTint(0x7ad8ff);
+      this.gemCore.setTint(0xe8ffff);
+      this.weakHalo.setTint(0x7ad8ff);
     }
     this.eyes = this.anatomy.zones.boss_idle.eyes.map(() => glow(0xff4a1a));
     for (let i = 0; i < 3; i++) this.shine.push(scene.add.image(0, 0, 'fx_star').setBlendMode(Phaser.BlendModes.ADD).setDepth(DEPTH.boss + 2).setVisible(false));
@@ -285,7 +304,8 @@ export class Boss {
       blocks: (_dx: number, _dy: number, crit: boolean) =>
         self.elephant ? !self.elephantCycle.exposed
           : self.seljuk ? !self.sandCycle.safe
-            : self.brain.armored && !crit,
+            : self.khwarazmian ? !self.iceHeart.open
+              : self.brain.armored && !crit,
       lockOn: (ox: number, oy: number, dx: number, dy: number, out: LockOn) => self.lockOn(ox, oy, dx, dy, out),
       receiveArrow: (hit: ArrowHit) => self.onArrow(hit),
     };
@@ -353,6 +373,21 @@ export class Boss {
   /** The clean window: arrows reach the gem and the sand veil is down. */
   get sandSafe(): boolean {
     return this.seljuk && this.sandCycle.safe;
+  }
+
+  /** The Frozen Div's heart: 'sealed' | 'thaw' | 'open'. */
+  get icePhase(): IcePhase {
+    return this.iceHeart.phase;
+  }
+
+  /** The ice heart is open: the only window a bank shot can pay in. */
+  get iceOpen(): boolean {
+    return this.khwarazmian && this.iceHeart.open;
+  }
+
+  /** The last arrow into him was a bank shot through the open ice heart. */
+  get iceBankHit(): boolean {
+    return this.lastIceBank;
   }
 
   /** A fire arrow hit him: burn the charred parchment off the ink heart for a few seconds. */
@@ -439,6 +474,7 @@ export class Boss {
     this.cracksGlow.clear();
     this.elephantGfx.clear();
     this.sandGfx.clear();
+    this.iceGfx.clear();
     this.sandMotes.stop();
     this.dropBarrier(false);
     this.embers.stop();
@@ -470,6 +506,11 @@ export class Boss {
     // The Desert Giant's wind clock runs on the same rule: only while he is up and fighting.
     if (this.seljuk && brain.fighting && this.introT < 0) {
       for (const e of this.sandCycle.tick(dt)) this.onSandPhase(e);
+    }
+    // The Frozen Div's heart thaws on the same rule: sealed → thaw → open → sealed.
+    if (this.khwarazmian && brain.fighting && this.introT < 0) {
+      const p = this.iceHeart.tick(dt);
+      if (p) this.onIcePhase.emit(p);
     }
     const act = this.updateAction(dt);
     this.lift.update(dt);
@@ -525,6 +566,7 @@ export class Boss {
     this.updateGlows(breath, act.energy);
     this.updateElephantVisuals();
     this.updateSandVisuals();
+    this.updateIceVisuals();
     this.updateCracks(dt, pose === BOSS.poses.idle);
     this.updateBarrier(dt);
     this.updateStars(stunned);
@@ -840,6 +882,8 @@ export class Boss {
     if (this.elephant && this.elephantCycle.guarded) return;
     // The Desert Giant's gem is wrapped while the wind is up: no reticle promise either.
     if (this.seljuk && !this.sandCycle.safe) return;
+    // The frozen heart is sealed behind its shell: no weak-point promise until it thaws open.
+    if (this.khwarazmian && !this.iceHeart.open) return;
     if (this.throughGem(ox, oy, dx, dy)) {
       this.zonePoint('gem', this.q);
       out.x = this.q.x;
@@ -869,6 +913,7 @@ export class Boss {
 
   private onArrow(hit: ArrowHit): HitOutcome {
     const gem = this.throughGem(hit.x, hit.y, hit.dirX, hit.dirY);
+    this.lastIceBank = false;
     // غول بیابان: while the sand blows, the chest gem is wrapped and every arrow clangs away.
     if (this.seljuk && !this.sandCycle.safe) {
       this.lastGem = gem;
@@ -882,20 +927,35 @@ export class Boss {
       this.lastNeck = false;
       return 'blocked';
     }
+    // دیو یخ‌زده: the sealed shell clangs; the open window pays a bank shot in full and chips
+    // a straight one. The same rule drives the reticle (blocks) and the arrow (here).
+    const ice = this.khwarazmian ? iceShotRule(this.iceHeart.open, hit.bounces, hit.damage) : null;
+    if (ice?.blocked) {
+      this.lastGem = gem;
+      this.lastExposed = false;
+      this.lastNeck = false;
+      return 'blocked';
+    }
     // While the ink heart is open, a gem hit counts as a critical one: it gets through the armour
     // and stuns him, exactly as a golden arrow does.
-    const exposed = gem && this.weak.isOpen;
+    const exposed = gem && (this.weak.isOpen || (this.khwarazmian && this.iceHeart.open));
     const damage = this.elephant
       ? Math.max(1, Math.round(hit.damage * this.elephantCycle.damageMul))
-      : hit.damage;
-    const res = this.brain.hit({ damage, crit: hit.crit || exposed, gem });
+      : ice && gem ? ice.damage : hit.damage;
+    const res = this.brain.hit({ damage, crit: hit.crit || exposed || (ice?.bank ?? false), gem });
     this.lastGem = gem;
-    this.lastExposed = exposed;
+    this.lastExposed = gem && this.weak.isOpen;
+    this.lastIceBank = ice?.bank === true && gem && !res.blocked;
     for (const e of this.brain.events) this.onBrainEvent(e);
     this.brain.events.length = 0;
     if (res.blocked) {
       this.lastNeck = false;
       return 'blocked';
+    }
+    // The bank shot is the fight's payoff: the ice heart holds its open window a little longer.
+    if (this.lastIceBank) {
+      this.iceHeart.extend(ICE_HEART.bankWindowBonusMs);
+      this.gemFlare = 1;
     }
     // An arrow into the open neck brings the charge down early: the flank window opens now. The
     // upper half of the body counts as the neck too, so the window stays fair on a phone; the gem
@@ -911,7 +971,7 @@ export class Boss {
     }
     // The event reports what he actually took (gem, stun multipliers).
     hit.damage = res.damage;
-    if (gem && (hit.crit || exposed)) this.recoil(hit.dirX >= 0 ? 1 : -1);
+    if (gem && (hit.crit || exposed || this.lastIceBank)) this.recoil(hit.dirX >= 0 ? 1 : -1);
     else this.flinch(hit.dirX >= 0 ? 1 : -1);
     while (this.brain.hpPct <= this.nextCrackPct && this.nextCrackPct > 0) {
       this.addCrack();
@@ -975,13 +1035,16 @@ export class Boss {
     // The Desert Giant's gem is wrapped while the wind blows: dim the light so the calm turquoise
     // rune is unmistakable, while the gem point stays exactly where the arrow must go.
     const sandDim = this.seljuk && !this.sandCycle.safe ? 0.3 + 0.1 * this.sandCycle.wind : 1;
+    // The Frozen Div's heart dims behind its shell and blazes in the open window.
+    const iceDim = !this.khwarazmian ? 1 : this.iceHeart.open ? 1.25 : this.iceHeart.warning ? 0.8 : 0.45;
     this.gemHalo.setPosition(this.p.x, this.p.y)
       .setScale(base * (I.gemScale[0] + (I.gemScale[1] - I.gemScale[0]) * pulse) * boost * (1 + this.gemFlare * (B.recoil.gemFlare - 1)))
-      .setAlpha((I.gemAlpha[0] + (I.gemAlpha[1] - I.gemAlpha[0]) * pulse) * sandDim);
-    this.gemCore.setPosition(this.p.x, this.p.y).setScale(base * 0.55 * boost).setAlpha((0.4 + 0.6 * pulse) * sandDim);
-    // The open ink heart / the elephant's open neck or flank / the Desert Giant's calm window:
-    // a hot aura that fades with the window.
-    const expose = this.weak.isOpen || (this.elephant && this.elephantCycle.exposed) || (this.seljuk && this.sandCycle.safe);
+      .setAlpha((I.gemAlpha[0] + (I.gemAlpha[1] - I.gemAlpha[0]) * pulse) * sandDim * iceDim);
+    this.gemCore.setPosition(this.p.x, this.p.y).setScale(base * 0.55 * boost).setAlpha((0.4 + 0.6 * pulse) * sandDim * iceDim);
+    // The open ink heart / the elephant's open neck or flank / the Desert Giant's calm window /
+    // the Frozen Div's thawed heart: a hot aura that fades with the window.
+    const expose = this.weak.isOpen || (this.elephant && this.elephantCycle.exposed) || (this.seljuk && this.sandCycle.safe) ||
+      (this.khwarazmian && this.iceHeart.exposed);
     if (expose && this.brain.fighting) {
       this.weakHalo.setVisible(true).setPosition(this.p.x, this.p.y)
         .setScale(base * (2.6 + 0.5 * Math.sin(this.t / 80)))
@@ -1057,6 +1120,60 @@ export class Boss {
         .setPosition(this.p.x + Math.cos(a) * S.starOrbit.rx, this.p.y + Math.sin(a) * S.starOrbit.ry)
         .setScale(front ? 0.42 : 0.3).setAlpha(front ? 1 : 0.55).setRotation(this.t / 150)
         .setDepth(DEPTH.boss + (front ? 3 : 0.5));
+    }
+  }
+
+  // ---------------------------------------------------------------- the Frozen Div
+
+  /**
+   * The coded fallback for the Khwarazmian boss art: a hexagonal ice shell over the chest heart.
+   * While sealed it is a solid plate with a rim; through the thaw its cracks light up and it turns
+   * transparent in steps; once open, four shards fly outward and a double ring marks the window.
+   * Drawn in world space each frame (a dozen primitives) and invisible outside this era.
+   */
+  private updateIceVisuals(): void {
+    if (!this.khwarazmian) return;
+    const g = this.iceGfx.clear();
+    if (this.hidden || !this.brain.fighting) return;
+    this.zonePoint('gem', this.p);
+    const r = this.zone.gem.r * this.place.s;
+    const open = this.iceHeart.open;
+    const warn = this.iceHeart.warning;
+    const k = this.iceHeart.progress;
+    const pulse = 0.5 + 0.5 * Math.sin(this.t / 180);
+    const px = this.p.x;
+    const py = this.p.y;
+
+    // The window is always marked by shape: a broken ring that snaps closed when sealed.
+    const ring = r + 18 + (open ? 6 + 3 * pulse : 0);
+    g.lineStyle(5, 0xbfeaff, open ? 0.55 + 0.35 * pulse : warn ? 0.25 + 0.5 * k : 0.2);
+    g.strokeCircle(px, py, ring);
+    g.lineStyle(2, 0xffffff, open ? 0.5 : 0.16).strokeCircle(px, py, ring + 12);
+
+    if (!open) {
+      // The shell: a hex crystal over the heart. It cracks open in the thaw instead of snapping.
+      const rad = r + 10;
+      const pts: { x: number; y: number }[] = [];
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI / 2 + (i * TAU) / 6;
+        pts.push({ x: px + Math.cos(a) * rad, y: py + Math.sin(a) * rad });
+      }
+      g.fillStyle(0x8fd8f4, warn ? 0.18 + 0.34 * k : 0.46).fillPoints(pts, true);
+      g.lineStyle(4, 0xe8fbff, 0.72).strokePoints(pts, true);
+      const cracks = warn ? 3 : 1;
+      for (let i = 0; i < cracks; i++) {
+        const a = -1.2 + i * 0.9;
+        g.lineStyle(3, 0xffffff, warn ? 0.45 + 0.45 * k : 0.3)
+          .lineBetween(px - r * 0.55, py - r * 0.35, px + Math.cos(a) * r * 0.8, py + Math.sin(a) * r * 0.8);
+      }
+    } else {
+      // Open: four shards pulled outward, so the heart reads as broken open (shape, not colour).
+      for (let i = 0; i < 4; i++) {
+        const a = (i * TAU) / 4 + Math.PI / 4;
+        const sx = px + Math.cos(a) * (r + 46 + 6 * pulse);
+        const sy = py + Math.sin(a) * (r + 46 + 6 * pulse);
+        g.fillStyle(0xdff6ff, 0.75).fillTriangle(sx, sy - 16, sx + 13, sy + 9, sx - 13, sy + 9);
+      }
     }
   }
 

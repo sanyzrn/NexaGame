@@ -50,6 +50,36 @@ describe('era progression', () => {
     expect(progress.unlockedIndex()).toBe(1);
   });
 
+  it('opens Khwarazmian after a normal Seljuk campaign win', async () => {
+    const progress = await import('../eraProgress');
+    // Unlock up to the Seljuk chapter through the campaign, one boss at a time.
+    for (let i = 0; i < 5; i++) {
+      expect(progress.selectEra(i)).toBe(true);
+      expect(progress.completeEra(progress.currentEra())?.id).toBe(ERAS[i + 1].id);
+    }
+    expect(progress.unlockedIndex()).toBe(5);
+    expect(progress.selectEra(5)).toBe(true);
+    expect(progress.currentEra().id).toBe('seljuk');
+    const next = progress.completeEra(progress.currentEra());
+    expect(next?.id).toBe('khwarazmian');
+    expect(progress.isUnlocked(6)).toBe(true);
+    expect(saved.get('darafsh.era.unlocked')).toBe('6');
+  });
+
+  it('never grants campaign progress from a direct ?era= QA entry', async () => {
+    location.search = '?era=khwarazmian&qa=1';
+    const progress = await import('../eraProgress');
+    expect(progress.currentEra().id).toBe('khwarazmian');
+    expect(progress.completeEra(progress.currentEra())).toBeNull();
+    expect(progress.unlockedIndex()).toBe(0);
+    expect(saved.size).toBe(0);
+    // Nor does a direct Seljuk run open Khwarazmian.
+    location.search = '?era=seljuk&qa=1';
+    expect(progress.completeEra(ERAS[5])).toBeNull();
+    expect(progress.isUnlocked(6)).toBe(false);
+    expect(saved.size).toBe(0);
+  });
+
   it('accepts a web link into an exact era and leaves it when the tester exits', async () => {
     location.search = '?god=1&era=sasanian';
     const progress = await import('../eraProgress');
