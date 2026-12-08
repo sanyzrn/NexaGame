@@ -229,6 +229,53 @@ const SELJUK_WAVES: readonly WaveDef[] = [
   ] },
 ];
 
+/**
+ * Khwarazmian waves — the Gate of Gurganj under a hard frost. The era's one rule is the frozen
+ * pillar in the hero's lane: it slides between two sockets and bends a ricochet, so the dotted
+ * path is the thing to read before loosing. Wave one hands the player a shield-bearer to bank at
+ * (the pillar decides which bank line is open); each later wave adds a threat that punishes a
+ * careless straight shot (slingers, then plates and naphtha, then the whole gate at once).
+ *
+ * 1. introduce: a shield behind the pillar — a head-on arrow clangs, so bank around it;
+ * 2. combine: slingers and flyers, the pillar's travel now changes which lane is open;
+ * 3. combine harder: armoured plates, bombers and wraiths, with the ice crossfire;
+ * 4. test: everything the gate has, elites included, the tightest spawns of the chapter.
+ */
+const KHWARAZMIAN_WAVES: readonly WaveDef[] = [
+  // 1 — the frozen pillar and a shield: a head-on arrow clangs, so read the bank line.
+  { spawns: [
+    { at: 0, type: 'shield', x: 0.5 },
+    { at: 2800, type: 'imp', count: 3, every: 900, x: [0.22, 0.5, 0.78] },
+    { at: 7000, type: 'flyer', count: 2, every: 1100, x: [0.3, 0.7] },
+    { at: 10000, type: 'imp', count: 2, every: 850, x: [0.35, 0.65] },
+  ] },
+  // 2 — slingers keep the bow moving; the pillar's glide changes the open lane.
+  { spawns: [
+    { at: 0, type: 'slinger', count: 2, every: 1800, x: [0.2, 0.8] },
+    { at: 2400, type: 'imp', count: 4, every: 750, x: [0.24, 0.42, 0.58, 0.76] },
+    { at: 6000, type: 'shield', x: 0.5 },
+    { at: 8400, type: 'flyer', count: 3, every: 950, x: [0.22, 0.5, 0.78] },
+    { at: 11000, type: 'imp', count: 2, every: 700, x: [0.3, 0.7] },
+  ] },
+  // 3 — plates, naphtha and wraiths: read the bounce or waste the shot.
+  { spawns: [
+    { at: 0, type: 'shield', armored: true, count: 2, every: 3400, x: [0.34, 0.66] },
+    { at: 2600, type: 'bomber', count: 2, every: 3600, x: [0.28, 0.72] },
+    { at: 5200, type: 'wraith', count: 2, every: 2800, x: [0.42, 0.58] },
+    { at: 8000, type: 'slinger', count: 3, every: 2000, x: [0.18, 0.5, 0.82] },
+    { at: 10500, type: 'imp', count: 4, every: 700, x: [0.22, 0.4, 0.6, 0.78] },
+  ] },
+  // 4 — the whole gate: a veteran plate, two bombers, wraiths in the frost, no breathing room.
+  { spawns: [
+    { at: 0, type: 'imp', count: 6, every: 600, x: [0.2, 0.35, 0.5, 0.65, 0.8, 0.5] },
+    { at: 2800, type: 'shield', armored: true, count: 2, every: 3200, x: [0.3, 0.7], elite: 0.3 },
+    { at: 5200, type: 'bomber', count: 2, every: 3200, x: [0.38, 0.62] },
+    { at: 7600, type: 'wraith', count: 3, every: 1700, x: [0.25, 0.5, 0.75] },
+    { at: 10000, type: 'slinger', count: 2, every: 2000, x: [0.18, 0.82] },
+    { at: 12000, type: 'flyer', count: 3, every: 850, x: [0.2, 0.5, 0.8] },
+  ] },
+];
+
 const sharedEra = (skin: string, id: string, name: string, year: string, yearNum: number, place: string, bossName: string, weapon: string, arrival: string, testTint: number): EraDef => ({
   id, name, year, yearNum, place, bossName, weapon, arrival,
   rule: 'نبرد آزمایشی با موج‌های مشترک',
@@ -350,7 +397,25 @@ export const ERAS: readonly EraDef[] = [
     waves: SELJUK_WAVES,
     playable: true,
   },
-  sharedEra('e7', 'khwarazmian', 'خوارزمشاهی', '۱۰۷۷ میلادی', 1077, 'دروازهٔ گرگانج', 'دیو یخ‌زده', 'کمان استپ', 'باد سرد از شمال می‌وزد', 0x6aa0c8),
+  {
+    id: 'khwarazmian',
+    name: 'خوارزمشاهی',
+    year: '۱۰۷۷ میلادی',
+    yearNum: 1077,
+    place: 'دروازهٔ گرگانج',
+    bossName: 'دیو یخ‌زده',
+    weapon: 'کمان استپ',
+    rule: 'ستون یخ می‌لغزد: تیر از آن کمانه می‌کند — پیش از رها کردن، مسیر را ببین',
+    arrival: 'باد سرد از شمال می‌وزد… دروازهٔ گرگانج یخ بسته است',
+    skin: 'e7',
+    testTint: 0x6aa0c8,
+    grade: { top: '#d8ecf8', mid: '#7fa8c8', bottom: '#1a2a3c', alpha: 0.22 },
+    mods: { scoreMul: 1.45 },
+    hpScale: 1.36,
+    bossHpScale: 1.38,
+    waves: KHWARAZMIAN_WAVES,
+    playable: true,
+  },
   sharedEra('e8', 'ilkhanate', 'ایلخانی', '۱۲۵۶ میلادی', 1256, 'رصدخانهٔ مراغه', 'دیو ستاره‌خوار', 'کمان رصدگر', 'خواجه نصیر ستاره‌ها را می‌شمارد…', 0x4a4aa0),
   sharedEra('e9', 'timurid', 'تیموری', '۱۳۷۰ میلادی', 1370, 'باغ‌های هرات', 'دیو مینیاتور', 'کمان زرنگار', 'هرات شهر نگارگران است', 0x2a7ab0),
   sharedEra('e10', 'safavid', 'صفوی', '۱۵۰۱ میلادی', 1501, 'میدان نقش جهان', 'اکوان دیو', 'کمان مرکب', 'شهر کاشی و فیروزه', 0x2aa0b0),

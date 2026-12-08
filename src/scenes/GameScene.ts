@@ -18,6 +18,7 @@ import { OMENS, pickOmen, applyOmenToWave, type OmenDef, type OmenMods } from '.
 import { DebugOverlay } from '../debug/DebugOverlay';
 import { Boss } from '../entities/Boss';
 import { Decor } from '../entities/Decor';
+import { IcePillar } from '../entities/IcePillar';
 import type { Enemy, EnemyHooks, EnemyWorld } from '../entities/Enemy';
 import { Caravan } from '../entities/Caravan';
 import { Hero } from '../entities/Hero';
@@ -189,6 +190,12 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
   /** The Library of Bukhara (Samanid era): its lamps and the Div's cold breath. */
   private library: LibraryLamps | null = null;
   private ward: BookWard | null = null;
+  /** The Gate of Gurganj (Khwarazmian era): the frozen pillar that bends the ricochet. */
+  private ice: IcePillar | null = null;
+  private iceTeachShown = false;
+  private iceThawTipShown = false;
+  private iceBankTipShown = false;
+  private iceBankHits = 0;
   /** The era's rule combined with the day's omen. */
   private rules: OmenMods = {};
   /** The run's time of day / season (data/moods.ts). */
@@ -271,6 +278,11 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.sandFx = null;
     this.sandHintShown = false;
     this.bossSandHintShown = false;
+    this.ice = null;
+    this.iceTeachShown = false;
+    this.iceThawTipShown = false;
+    this.iceBankTipShown = false;
+    this.iceBankHits = 0;
     const diff = services.settings.difficulty;
     this.rules = combineMods(combineMods(this.era.mods, this.omen?.mods), { enemySpeedMul: diff.enemySpeedMul, scoreMul: diff.scoreMul });
     applyEraArt(this, this.era);
@@ -292,6 +304,9 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.collider = new ArenaCollider(ARENA.walls, ARENA.pillars.map((p) => ({
       x: p.x + PILLAR.collision.x, y: p.y + PILLAR.collision.y, w: PILLAR.collision.w, h: PILLAR.collision.h,
     })));
+    // The frozen pillar joins the collider itself, so the dotted preview and the real arrow bounce
+    // off exactly the same rect at exactly the same place.
+    if (this.era.id === 'khwarazmian') this.ice = new IcePillar(this, this.collider);
 
     this.hero = new Hero(this, ARENA.hero.x, ARENA.hero.y, fx);
     const launch = { x: this.hero.bowX, y: this.hero.bowY };
@@ -415,7 +430,8 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       const r = Math.random();
       return r < loot.coins ? 'coins' : r < loot.coins + loot.triple ? 'triple' : 'heart';
     };
-    this.pots = ARENA.pots.map((d) => {
+    // The ice pillar stands where the middle pot used to: the gate's floor is the mechanic's.
+    this.pots = ARENA.pots.filter((d) => this.era.id !== 'khwarazmian' || d.x !== ARENA.hero.x).map((d) => {
       const pot = new Pot(this, d, (p, x, y) => this.potBreak(p, x, y));
       pot.loot = lootRoll();
       return pot;
@@ -591,6 +607,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.wireBoss();
     this.exposeElephantForTests();
     this.exposeSandForTests();
+    this.exposeIceForTests();
 
     this.events.on(Phaser.Scenes.Events.PAUSE, () => {
       this.aim.cancel();
@@ -774,6 +791,15 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       this.sand = new SandCycle(SAND);
       this.sandHintShown = false;
     }
+    // Wave 1's job is the pillar: one line before the first shield arrives, so the bank read is
+    // taught before it is tested.
+    if (this.era.id === 'khwarazmian' && !this.iceTeachShown) {
+      this.iceTeachShown = true;
+      this.time.delayedCall(2600, () => {
+        if (this.ended || this.defeated) return;
+        this.hud.showToast('ستون یخ می‌لغزد', 'تیر از آن کمانه می‌کند — خط‌چین مسیر را پیش از رها کردن ببین');
+      });
+    }
     this.waves.start();
   }
 
@@ -891,6 +917,8 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     }
     this.boss.update(dt);
     this.updateSand(dt, realMs);
+    // The pillar holds still while a shot is being read or flown: the preview is the flight.
+    this.ice?.update(realMs, aim.aiming || this.projectiles.activeCount > 0 || this.finisher !== null);
     this.simorgh.update(dt);
     this.hero.update(realMs, aim);
     this.projectiles.update(dt);
@@ -930,6 +958,13 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       this.bossSandHintShown = false;
     }
     this.reachedBoss = true;
+    // The Frozen Div freezes the pillar in the bank socket as he rises: one readable bank line
+    // for the whole fight, still shown by the same dotted preview the waves taught.
+    if (this.ice) {
+      this.ice.lock(0);
+      this.fx.ring(this.ice.x, this.ice.rect.y + this.ice.rect.h / 2, 0xbfeaff, 0.4, 3, 700);
+      services.audio.play('barrierUp', 0.6);
+    }
     // Clear skies for the boss: the finale is his, not the weather's.
     this.happenings.calm();
     const I = FEEL.boss.intro;
@@ -1102,6 +1137,38 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     boss.onFinisher.add(() => this.startFinisher());
     boss.onElephant.add((phase) => this.onElephantPhase(phase));
     boss.onSand.add((phase) => this.onBossSandPhase(phase));
+    boss.onIcePhase.add((phase) => this.onIceHeartPhase(phase));
+  }
+
+  /**
+   * The Frozen Div's heart: the thaw is the telegraph, the open window is the test. The cue is a
+   * shape (cracks, then shards) plus words, so it reads on a phone without colour alone.
+   */
+  private onIceHeartPhase(phase: 'sealed' | 'thaw' | 'open'): void {
+    const point = this.boss.gemPoint(this.tmp);
+    if (phase === 'thaw') {
+      services.audio.play('barrierChip', 0.7);
+      services.haptics.play('light');
+      this.fx.ring(point.x, point.y, 0xbfeaff, 0.4, 3, 520);
+      if (!this.iceThawTipShown) {
+        this.iceThawTipShown = true;
+        this.hud.showToast('قلب یخی ترک برداشت', 'یک لحظه باز می‌شود — کمانه را از پیش ببین');
+      }
+      return;
+    }
+    if (phase === 'open') {
+      // The thaw hint described the previous phase. Once the heart opens, only the open window's
+      // cue stays on screen; a lingering "it will open in a moment" would contradict it.
+      this.hud.clearToast();
+      services.audio.play('barrierUp', 0.8);
+      services.haptics.play('medium');
+      this.fx.ring(point.x, point.y, 0x9fe8ff, 0.55, 5, 460);
+      this.fx.sparkleAt(point.x, point.y, 26);
+      // Every window is announced, not only the first: the rhythm is the fight.
+      this.surprises.call('قلب یخی باز شد!', point.x, point.y + 150, ['#e8ffff', '#9fe8ff', '#3a8ab0'], 46);
+      return;
+    }
+    services.audio.play('clang', 0.5);
   }
 
   /**
@@ -1263,6 +1330,35 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     };
   }
 
+  /** Dev / `?qa=1`: the frozen pillar and heart, so the mobile smoke can read the bank window. */
+  private exposeIceForTests(): void {
+    if (!import.meta.env.DEV && !new URLSearchParams(window.location.search).has('qa')) return;
+    (window as unknown as { __ice?: unknown }).__ice = {
+      era: this.era.id,
+      pillarX: () => this.ice?.x ?? 0,
+      dock: () => this.ice?.dock ?? -1,
+      sliding: () => this.ice?.sliding ?? false,
+      locked: () => this.ice?.locked ?? false,
+      holding: () => this.ice?.holding ?? false,
+      rect: () => (this.ice ? { x: this.ice.rect.x, y: this.ice.rect.y, w: this.ice.rect.w, h: this.ice.rect.h } : null),
+      heart: () => this.boss.icePhase,
+      open: () => this.boss.iceOpen,
+      openLeft: () => (this.boss.iceOpen ? this.boss.iceHeart.left : 0),
+      bankHits: () => this.iceBankHits,
+      lastBank: () => this.boss.iceBankHit,
+      bossState: () => this.boss.state,
+      bossHp: () => this.boss.brain.hp,
+      aimPath: () => {
+        const out: number[] = [];
+        const pv = BALANCE.preview;
+        this.collider.tracePath(this.hero.bowX, this.hero.bowY, this.aim.dirX, this.aim.dirY, pv.bounces, pv.maxLength, pv.afterBounceLength, out);
+        return out;
+      },
+      difficulty: () => services.settings.difficulty.id,
+      taught: () => this.iceTeachShown,
+    };
+  }
+
   /** Dev / `?qa=1`: the elephant cycle, so an automated smoke test can read the telegraph state. */
   private exposeElephantForTests(): void {
     if (!import.meta.env.DEV && !new URLSearchParams(window.location.search).has('qa')) return;
@@ -1372,6 +1468,20 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
         fx.ring(e.x, e.y, 0xffb060, 5, 1, 420);
         fx.sparkleAt(e.x, e.y, 40);
         this.hud.showToast('قلب جوهری سوخت', 'دیو مبهوت شد — فرصت را از دست نده');
+      }
+      if (boss.iceBankHit) {
+        // The Frozen Div's payoff: the bank shot landed in the open heart.
+        this.iceBankHits++;
+        fx.ring(e.x, e.y, 0x9fe8ff, 0.6, 4, 520);
+        fx.ring(e.x, e.y, 0xffffff, 0.35, 2.5, 380);
+        fx.sparkleAt(e.x, e.y, 48);
+        this.surprises.call('کمانهٔ یخی!', e.x, e.y - 130, ['#e8ffff', '#9fe8ff', '#3a8ab0'], 54);
+        services.audio.play('crit', 1.2);
+        services.haptics.play('heavy');
+        if (!this.iceBankTipShown) {
+          this.iceBankTipShown = true;
+          this.hud.showToast('کمانه نشست', 'تیر کمانه‌ای سه برابر می‌زند — پنجره را طولانی می‌کند');
+        }
       }
       if (big) {
         const R = FEEL.boss.recoil;
