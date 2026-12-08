@@ -79,6 +79,13 @@ async function shootGemFromCalm(
 ): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt++) {
     await waitForBossCalm(page);
+    // The Giant keeps summoning imps while the wind clock runs; the wave cleanup above only
+    // clears the ones alive at the intro. An imp standing in the line to the gem eats the arrow,
+    // so clear the lane right before each real shot (the same fixture shortcut as `vanish`).
+    await page.evaluate(() => {
+      const w = window as unknown as { __game: any };
+      for (const e of w.__game.scene.getScene('Game').waves.enemies) e.vanish();
+    });
     if (mode === 'finisher') {
       await page.evaluate(() => {
         const w = window as unknown as { __game: any };
