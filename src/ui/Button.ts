@@ -52,6 +52,12 @@ export class Button extends Phaser.GameObjects.Container {
     return this;
   }
 
+  /** Keeps a long Persian label inside the pill. */
+  fitLabel(maxWidth: number): this {
+    if (this.label.width > maxWidth) this.label.setScale(maxWidth / this.label.width);
+    return this;
+  }
+
   private press(down: boolean): void {
     this.held = down;
     this.bg.setTexture(down ? this.down : this.up);
