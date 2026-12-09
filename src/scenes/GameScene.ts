@@ -13,7 +13,7 @@ import { SAMANID_DECOR } from '../data/lamps';
 import { BLESSINGS, SYNERGIES, pickBlessings, quiverGain, synergiesFor, WASTE_SCORE, type BlessingKind, type SynergyId } from '../data/blessings';
 import { FINISHERS } from '../data/finishers';
 import { Moments } from '../data/moments';
-import { combineMods, type EraDef } from '../data/eras';
+import { ERAS, combineMods, type EraDef } from '../data/eras';
 import { OMENS, pickOmen, applyOmenToWave, type OmenDef, type OmenMods } from '../data/omens';
 import { DebugOverlay } from '../debug/DebugOverlay';
 import { Boss } from '../entities/Boss';
@@ -50,7 +50,7 @@ import { Surprises } from '../systems/Surprises';
 import { Happenings } from '../systems/Happenings';
 import { pickGait } from '../systems/gaits';
 import type { MoodDef } from '../data/moods';
-import { completeEra, currentEra, isEraTestMode, unlockedIndex } from '../systems/eraProgress';
+import { completeEra, currentEra, isDirectEntry, isEraTestMode, unlockedIndex } from '../systems/eraProgress';
 import { readStartParam } from '../services/links';
 import { WaveSystem, type WaveInfo } from '../systems/WaveSystem';
 import { DamageNumbers } from '../ui/DamageNumbers';
@@ -227,7 +227,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     super('Game');
   }
 
-  create(data?: { title?: boolean }): void {
+  create(data?: { title?: boolean; eras?: boolean }): void {
     const { audio, haptics } = services;
     this.mode = data?.title ? 'title' : 'play';
     this.tutorial = null;
@@ -616,7 +616,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     });
 
     this.buildDebug(this.collider.pillars, launch);
-    if (this.mode === 'title') this.enterTitle();
+    if (this.mode === 'title') this.enterTitle(data?.eras === true);
     else {
       // Restart from the pause menu / Result: the run starts right away.
       services.telegram.closingConfirmation(true);
@@ -635,7 +635,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
   // ---------------------------------------------------------------- title & the flight in
 
   /** Behind the title screen: dusk, embers, the camera up high, the Div a glowing-eyed silhouette. */
-  private enterTitle(): void {
+  private enterTitle(eras = false): void {
     const F = FEEL.title;
     const D = F.dusk;
     this.aim.enabled = false;
@@ -665,7 +665,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     // The boss art is lazy (M6): fetch it in the background while the player reads the title —
     // the silhouette is the placeholder either way, and the real pose swaps in when it arrives.
     void ensureAtlas(this, 'boss');
-    this.scene.launch('Title');
+    this.scene.launch('Title', { eras });
   }
 
   private placeTitleCamera(drift: number): void {
@@ -836,11 +836,15 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     }
   }
 
-  /** A victory opens the next era; returned only the first time (then the time jump is offered). */
+  /**
+   * A victory opens the next era; the newly opened era is returned only the first time, so a
+   * replay (or a direct `?era=` entry, which never touches the campaign) grants nothing.
+   */
   private openNextEra(): EraDef | null {
     const before = unlockedIndex();
-    const next = completeEra(this.era);
-    return next && unlockedIndex() > before ? next : null;
+    completeEra(this.era);
+    const after = unlockedIndex();
+    return after > before ? ERAS[after] ?? null : null;
   }
 
   /** The world's resting saturation: the mood drains colour unless it has its own painted arena. */
@@ -2373,6 +2377,8 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     // The player may have left (or restarted) while the submit was in flight.
     if (!this.sys.isActive()) return;
     const members = (group?.members ?? []).map((m) => ({ name: m.name, color: avatarColor(m), avatar: avatarTex(this, m) }));
+    // The era this victory opened (null on a replay or a direct ?era= entry).
+    const unlockedEra = won && !this.testRun ? this.openNextEra() : null;
     const data: ResultData = {
       stats,
       heroName: services.telegram.userFirstName ?? 'پهلوان',
@@ -2395,7 +2401,9 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
         return s ? [s.name] : [];
       }),
       era: this.era,
-      nextEra: won && !this.testRun ? this.openNextEra() : null,
+      unlockedEra,
+      nextEra: unlockedEra?.playable ? unlockedEra : null,
+      directEntry: isDirectEntry(),
       challenge: (() => {
         const p = readStartParam(services.telegram.startParam);
         return p?.kind === 'challenge' ? { name: p.name, score: p.score } : null;

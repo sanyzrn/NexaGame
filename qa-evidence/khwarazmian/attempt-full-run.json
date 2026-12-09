@@ -1,0 +1,112 @@
+{
+  "url": "http://127.0.0.1:4173/?era=khwarazmian&qa=1&perf=0&omen=&mood=day",
+  "entry": "chapter entry + read-only QA handle only; no god, no wave stop, no enemy removal, no HP writes, no invulnerability",
+  "device": "390x844 CSS, DPR 2, Chromium headless, Canvas2D (--disable-3d-apis), real CDP touch",
+  "startedAt": "2026-12-09T10:20:53.316Z",
+  "durationSec": 276.6,
+  "chapter": {
+    "era": "khwarazmian",
+    "difficulty": "normal",
+    "taught": true,
+    "tutorial": false,
+    "testRun": false,
+    "wave": -1,
+    "hearts": 3,
+    "bossHp": 6900
+  },
+  "waveLog": {
+    "waves": [
+      {
+        "wave": 0,
+        "t": 9678,
+        "hearts": 3
+      },
+      {
+        "wave": 1,
+        "t": 51148,
+        "hearts": 2
+      },
+      {
+        "wave": 2,
+        "t": 91386,
+        "hearts": 2
+      },
+      {
+        "wave": 3,
+        "t": 141727,
+        "hearts": 2
+      }
+    ],
+    "clears": [
+      {
+        "wave": 0,
+        "t": 43779,
+        "hearts": 2
+      },
+      {
+        "wave": 1,
+        "t": 85855,
+        "hearts": 2
+      },
+      {
+        "wave": 2,
+        "t": 136039,
+        "hearts": 2
+      },
+      {
+        "wave": 3,
+        "t": 176862,
+        "hearts": 2
+      }
+    ],
+    "heartsMin": 2,
+    "iceWindows": 10
+  },
+  "ice": {
+    "bankHits": 6,
+    "lastBank": false,
+    "heart": "sealed",
+    "pillarX": 400,
+    "dock": 0
+  },
+  "shots": 119,
+  "banks": 4,
+  "result": {
+    "won": true,
+    "stars": 3,
+    "score": 57556,
+    "nextEra": null,
+    "unlockedEra": null,
+    "directEntry": true,
+    "banner": false,
+    "note": "پیوند مستقیم (?era): پیشرفت فصل‌ها ثبت نمی‌شود",
+    "texts": [
+      "پیروزی لشکر!",
+      "دیو یخ‌زده در برابر لشکر زانو زد.",
+      "لحظهٔ برتر: آتشِ نفتی، زنجیرهٔ دیوان را گرفت!",
+      "امتیاز",
+      "۵۷٬۵۵۶",
+      "رکورد تازه!",
+      "بهترین پیاپی",
+      "×۱۰",
+      "ضربهٔ طلایی",
+      "۸۸",
+      "دقت طلایی",
+      "۱۰۰٪",
+      "آسیب به دیو لشکر",
+      "۲۵٬۱۷۴",
+      "دیو لشکر «لشکر دوستان»",
+      "لشکر دوستان",
+      "۷۵٫۴٪",
+      "−۲۵٬۱۷۴",
+      "سهم تو از پیروزی لشکر: ۱۰۰٪",
+      "دوباره",
+      "⏳ زمان‌ها",
+      "کارت افتخار",
+      "دعوت هم‌رزم",
+      "پیوند مستقیم (?era): پیشرفت فصل‌ها ثبت نمی‌شود"
+    ]
+  },
+  "unverified": [],
+  "events": 118
+}

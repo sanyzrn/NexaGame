@@ -63,7 +63,7 @@ export class TitleScene extends Phaser.Scene {
     super('Title');
   }
 
-  create(): void {
+  create(data?: { eras?: boolean }): void {
     this.started = false;
     this.t = 0;
     this.layer = [];
@@ -88,6 +88,8 @@ export class TitleScene extends Phaser.Scene {
     void this.buildBest();
     this.input.keyboard?.on('keydown-ENTER', () => this.start());
     this.input.keyboard?.on('keydown-SPACE', () => this.start());
+    // Came back from a Result screen asking for the chapter list: open the era wall on top.
+    if (data?.eras) this.time.delayedCall(0, () => this.openEras());
   }
 
   update(_t: number, delta: number): void {

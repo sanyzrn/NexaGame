@@ -51,6 +51,10 @@ export interface ResultData {
   era: EraDef;
   /** A victory opened this next era (playable): the time jump can go there. */
   nextEra: EraDef | null;
+  /** The era this victory opened for the first time; null on a replay or a direct ?era= entry. */
+  unlockedEra: EraDef | null;
+  /** The run was opened with ?era=…, so it never touches the campaign. */
+  directEntry: boolean;
 }
 
 const PW = 960;
@@ -75,6 +79,10 @@ export class ResultScene extends Phaser.Scene {
   private leaving = false;
   private note: Phaser.GameObjects.Container | null = null;
   private subText!: Phaser.GameObjects.Text;
+  /** The «a new era opened» banner (null when this run opened nothing). */
+  unlockBanner: Phaser.GameObjects.Container | null = null;
+  /** The quiet line that says why nothing opened (a replay, or a direct link). */
+  unlockNote: Phaser.GameObjects.Text | null = null;
 
   constructor() {
     super('Result');
@@ -85,6 +93,8 @@ export class ResultScene extends Phaser.Scene {
     this.fast = this.leaving = false;
     this.groupBar = null;
     this.note = null;
+    this.unlockBanner = null;
+    this.unlockNote = null;
     const won = data.stats.won;
     this.backdrop(won);
 
@@ -118,6 +128,7 @@ export class ResultScene extends Phaser.Scene {
     await this.wait(won ? R.floodMs * 0.6 : R.floodMs * 0.4);
     services.audio.play('whoosh');
     await this.tweenP({ targets: this.panel, y: 0, duration: this.fast ? 200 : R.panelMs, ease: 'Back.easeOut', easeParams: [0.9] });
+    this.unlockNotice();
     await this.countRows();
     await this.stamps();
     await this.groupMoment();
@@ -193,6 +204,63 @@ export class ResultScene extends Phaser.Scene {
       add(this.add.image(cx + (i - 1) * 150, top + 215 + (i === 1 ? -14 : 0), starTex(this, false)).setScale(0.62).setName(`socket${i}`));
     }
     add(this.add.image(cx, top + 305, dividerTex(this, 640)));
+  }
+
+  // ---------------------------------------------------------------- did anything open?
+
+  /**
+   * The one thing a victory can grant: a new chapter. Shown as a gold banner above the panel when
+   * the campaign really advanced, and only then. A replay of an open chapter, or a run started from
+   * a direct `?era=` link, opens nothing — those get a quiet line instead, never an unlock message.
+   */
+  private unlockNotice(): void {
+    const d = this.d;
+    if (!d.stats.won) return;
+    const cx = DESIGN_W / 2;
+    const era = d.unlockedEra;
+    if (era) {
+      const c = this.add.container(cx, 140).setDepth(12).setAlpha(0);
+      const title = gradientText(this.add.text(0, -4, `عصر تازه باز شد: ${era.name}`, {
+        fontFamily: FONT_FAMILY, fontSize: '46px', fontStyle: '900', rtl: true,
+      }).setOrigin(0.5), ['#5a2a04', '#3a1a02', '#2a1002']);
+      if (title.width > 800) title.setScale(800 / title.width);
+      const hint = this.add.text(0, 94, d.nextEra
+        ? 'از دکمهٔ «سفر به عصر» به آن برو، یا «⏳ زمان‌ها» را بزن'
+        : 'در «⏳ زمان‌ها» دیده می‌شود؛ به‌زودی بازی‌شدنی است', {
+        fontFamily: FONT_FAMILY, fontSize: '27px', fontStyle: '700', color: '#ffe8b0', rtl: true,
+        stroke: '#2a1204', strokeThickness: 5,
+      }).setOrigin(0.5);
+      if (hint.width > DESIGN_W - 80) hint.setScale((DESIGN_W - 80) / hint.width);
+      // A dark chip under the hint: the rays behind it are too bright for small text.
+      const hw = hint.displayWidth + 56;
+      const chip = this.add.graphics()
+        .fillStyle(0x1a0e04, 0.88).fillRoundedRect(-hw / 2, 94 - 27, hw, 54, 27)
+        .lineStyle(3, 0xf3c65a, 0.9).strokeRoundedRect(-hw / 2, 94 - 27, hw, 54, 27);
+      c.add([this.add.image(0, 0, ribbonTex(this, 900, 132, 'gold')), title, chip, hint]);
+      this.unlockBanner = c;
+      this.tweens.add({
+        targets: c, alpha: 1, scale: { from: 0.86, to: 1 }, duration: this.fast ? 120 : 420, ease: 'Back.easeOut',
+        onComplete: () => {
+          this.sparkle.explode(services.settings.count(14), cx, 140);
+          services.audio.play('newBest');
+        },
+      });
+      return;
+    }
+    const text = d.directEntry
+      ? 'پیوند مستقیم (?era): پیشرفت فصل‌ها ثبت نمی‌شود'
+      : 'این فصل پیش‌تر باز شده بود — عصر تازه‌ای باز نشد';
+    const note = this.add.text(cx, 236, text, {
+      fontFamily: FONT_FAMILY, fontSize: '27px', color: '#cbb48c', rtl: true,
+      stroke: '#1a0e04', strokeThickness: 4,
+    }).setOrigin(0.5).setDepth(12).setAlpha(0);
+    if (note.width > DESIGN_W - 80) note.setScale((DESIGN_W - 80) / note.width);
+    // Same dark chip, so the quiet line stays readable over the victory light.
+    const nw = note.displayWidth + 60;
+    const noteBg = this.add.graphics().setDepth(12).setAlpha(0)
+      .fillStyle(0x1a0e04, 0.8).fillRoundedRect(cx - nw / 2, 236 - 27, nw, 54, 27);
+    this.unlockNote = note;
+    this.tweens.add({ targets: [note, noteBg], alpha: 1, duration: this.fast ? 80 : 280 });
   }
 
   // ---------------------------------------------------------------- stats
@@ -427,12 +495,14 @@ export class ResultScene extends Phaser.Scene {
     const bottom = PY + PH / 2;
     const next = this.d.nextEra;
     const again = next
-      ? new Button(this, cx + 120, bottom - 250, 540, 124, 'سفر در زمان ⏳', () => this.timeJump(next), 'gold')
-      : new Button(this, cx + 120, bottom - 250, 540, 124, 'دوباره', () => this.playAgain(), 'gold');
-    const menu = new Button(this, cx - 305, bottom - 250, 260, 124, 'منو', () => this.toMenu(), 'lapis');
+      ? new Button(this, cx + 130, bottom - 250, 560, 124, `سفر به عصر ${next.name} ⏳`, () => this.timeJump(next), 'gold')
+      : new Button(this, cx + 130, bottom - 250, 560, 124, 'دوباره', () => this.playAgain(), 'gold');
+    again.fitLabel(510);
+    // Chapter selection in one tap: the era wall opens over the title menu.
+    const chapters = new Button(this, cx - 305, bottom - 250, 280, 124, '⏳ زمان‌ها', () => this.toChapters(), 'lapis');
     const card = new Button(this, cx + 205, bottom - 95, 390, 108, 'کارت افتخار', () => this.openCard(), 'lapis');
     const invite = new Button(this, cx - 205, bottom - 95, 390, 108, 'دعوت هم‌رزم', () => void this.invite(), 'red');
-    [again, menu, card, invite].forEach((b, i) => {
+    [again, chapters, card, invite].forEach((b, i) => {
       b.setAlpha(0).setScale(0.8);
       this.panel.add(b);
       this.tweens.add({ targets: b, alpha: 1, scale: 1, duration: 360, delay: i * 90, ease: 'Back.easeOut' });
@@ -440,8 +510,8 @@ export class ResultScene extends Phaser.Scene {
     this.tweens.add({ targets: again, scale: { from: 1, to: 1.04 }, duration: 900, yoyo: true, repeat: -1, delay: 800, ease: 'Sine.easeInOut' });
   }
 
-  /** Back to the title: era, difficulty and school can be changed there. */
-  private toMenu(): void {
+  /** The chapter list: the era wall opens over the title, so any open chapter can be picked. */
+  private toChapters(): void {
     if (this.leaving) return;
     this.leaving = true;
     services.audio.play('ui');
@@ -449,7 +519,7 @@ export class ResultScene extends Phaser.Scene {
     this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
       this.scene.stop('Card');
       this.scene.stop('Hud');
-      this.scene.start('Game', { title: true });
+      this.scene.start('Game', { title: true, eras: true });
     });
   }
 
