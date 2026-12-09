@@ -1,0 +1,48 @@
+{
+  "branch": "feat/khwarazmian-ice-gate",
+  "commit": "af7ace0cf976e7cc5f6afd35ad83bdb2994173d7",
+  "run": "one Chromium session, 390x844 touch viewport, Normal, 1x, real CDP touch",
+  "entry": "/?era=khwarazmian&qa=1&perf=0&omen=&mood=day (chapter entry + read-only QA handle only; no god, no wave stop, no enemy removal, no HP writes, no invulnerability)",
+  "renderer": "Canvas2D (headless Chromium, --disable-3d-apis)",
+  "canvasCss": { "w": 390, "h": 693 },
+  "difficulty": "normal",
+  "speed": 1,
+  "tutorial": "played to the end with real touches: shoot, golden release, and a real bank shot into the tutorial shield (no skip, no god flag)",
+  "waveOneCue": {
+    "visible": true,
+    "title": "ستون یخ می‌لغزد",
+    "sub": "تیر از آن کمانه می‌کند — خط‌چین مسیر را پیش از رها کردن ببین",
+    "meaning": "names the pillar and the dotted bank line before the first shield"
+  },
+  "bestWaveRun": {
+    "log": "qa-run4.log",
+    "progress": [
+      { "wave": 1, "hearts": 3, "atMs": 1000, "blessingOffered": ["کمان آتشین", "ترکشِ پُر", "تیرِ گران"] },
+      { "wave": 2, "hearts": 3, "atMs": 42000, "blessingOffered": ["سپرِ سیمرغ", "برکتِ دوباره", "تیرِ گران"] },
+      { "wave": 3, "hearts": 2, "atMs": 109000, "blessingOffered": ["خشم پهلوان", "تیرِ گران", "جان دوباره"] },
+      { "wave": 4, "hearts": 2, "atMs": 154000 }
+    ],
+    "outcome": "defeated in wave 4; Frozen Div never reached",
+    "blessings": "each page picked by a real touch on a card"
+  },
+  "healBlessing": "in a separate run the card «جان دوباره» was offered and picked, and hearts went 2 -> 3",
+  "heartLossesObserved": [
+    { "wave": 1, "at": "dock B", "cause": "imps/flyers reaching the hero while the pillar covered the centre lane" },
+    { "wave": 2, "at": "dock A", "cause": "a heart lost with no enemy within y>1100, i.e. a ranged hit (slinger/flyer projectile)" }
+  ],
+  "edgeCaseSeen": {
+    "what": "two slingers parked at y~780 (inside the pillar's dock-A collision footprint) were unaimable for over two minutes; the driver's dock-A-only rule could not try them while the pillar had moved off them",
+    "status": "not confirmed as a gameplay defect - the driver, not the game, refused the dock-B attempt"
+  },
+  "unverified": [
+    "Frozen Div fight: phase1 entry through the real intro",
+    "a real bank hit on the ice heart (bankHits / lastBank)",
+    "numeric preview-corner vs real first-bounce delta",
+    "exposed heart drawn below the boss bar",
+    "thaw cue visible during thaw and cleared when the heart opens",
+    "touch finisher and the victory Result"
+  ],
+  "note": "The existing khwarazmian-mobile.spec.ts covers the boss with QA wave skips; it is not a full run and was not re-counted as one.",
+  "driverBlocker": "the scripted aim/tempo cannot keep all four waves clean: it loses hearts to dock-B downtime and to ranged enemies, and the drawn-bow prototype desynced the CDP touch state before it could be stabilised",
+  "trackedFileChanges": "none"
+}

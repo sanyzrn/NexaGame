@@ -8,7 +8,9 @@ import { expect, test, type Page } from '@playwright/test';
  * Every state must also show the way back to chapter selection («⏳ زمان‌ها»).
  */
 
-const URL = '/?god=1&perf=0&omen=&mood=day';
+// `?qa=1` is required: the production bundle exposes `window.__game` only in dev builds or with
+// `?qa=1` (see src/main.ts). Without it every `window.__game` wait here times out.
+const URL = '/?god=1&qa=1&perf=0&omen=&mood=day';
 
 const ERA = { id: 'samanid', name: 'سامانی', bossName: 'دیو کتاب‌سوز' };
 const NEXT = { id: 'ghaznavid', name: 'غزنوی', bossName: 'دیو فیل' };
@@ -121,6 +123,49 @@ test('a replay that granted nothing shows no unlock message, only the quiet line
   // No unlock means the plain replay button stays.
   expect(all.join(' | ')).toContain('دوباره');
   expect(all).toContain('⏳ زمان‌ها');
+});
+
+test('the chapter button opens chapter selection with a real touch', async ({ page }) => {
+  await openResult(page, 'replay');
+  // The button's design-space centre: its own y plus the panel's slide-in offset.
+  const target = await page.evaluate(() => {
+    const r = (window as unknown as { __game: any }).__game.scene.getScene('Result');
+    let hit: any = null;
+    const walk = (o: any): void => {
+      if (hit || !o) return;
+      if (o.text === '⏳ زمان‌ها') hit = o;
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(r.panel);
+    // The Button container holds the label; use the container's centre.
+    const button = hit?.parentContainer ?? hit;
+    return { x: button.x, y: button.y + r.panel.y };
+  });
+  const box = await page.locator('#game > canvas').boundingBox();
+  if (!box) throw new Error('Game canvas is not laid out');
+  const at = { x: box.x + (target.x / 1080) * box.width, y: box.y + (target.y / 1920) * box.height };
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  // The title comes back and the era wall opens over it.
+  await page.waitForFunction(() => {
+    const w = window as unknown as { __game: any };
+    return w.__game.scene.isActive('Eras') && w.__game.scene.isActive('Title');
+  }, null, { timeout: 30_000 });
+  const wall = await page.evaluate(() => {
+    const w = window as unknown as { __game: any };
+    const eras = w.__game.scene.getScene('Eras');
+    const texts: string[] = [];
+    const walk = (o: any): void => {
+      if (!o) return;
+      if (typeof o.text === 'string' && o.text) texts.push(o.text);
+      if (Array.isArray(o.list)) o.list.forEach(walk);
+    };
+    walk(eras.list);
+    return { cards: eras.list.list.length, texts };
+  });
+  expect(wall.cards).toBeGreaterThan(1);
+  expect(wall.texts.join(' | ')).toContain('خوارزمشاهی');
 });
 
 test('a direct ?era= entry never shows an unlock message and leaves progress alone', async ({ page }) => {
