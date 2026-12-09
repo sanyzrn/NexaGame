@@ -244,7 +244,11 @@ export class Audio {
         this.noiseBurst(t, 0.03, 'highpass', 4000, 4000, 0.15, 0.5);
         break;
       case 'absorb':
-        this.noiseBurst(t, 0.07, 'lowpass', 700, 250, 0.3, 0.6);
+        // An arrow lost into stone: a dull wooden knock with a short gritty tick. The tick sits in the
+        // 600-1200 Hz band so the miss still reads on a phone speaker, and stays below the hit's weight.
+        this.noiseBurst(t, 0.09, 'lowpass', 900, 300, 0.42, 0.8);
+        this.tone(t, 'triangle', 190, 90, 0.1, 0.28);
+        this.noiseBurst(t, 0.05, 'bandpass', 1200, 700, 0.38, 1.8);
         break;
       case 'golden':
         this.tone(t, 'sine', 1318, 1318, 0.55, 0.14);
