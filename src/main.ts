@@ -43,17 +43,31 @@ function dismissSplash(): void {
   setTimeout(() => splash.remove(), 450);
 }
 
+interface BootWindow {
+  __darafshBooted?: boolean;
+  __darafshShowBootError?: () => void;
+  __darafshClearBootError?: () => void;
+}
+
+/** The boot screen lives in index.html so it paints before JS; these hooks keep its state in sync. */
+function bootWindow(): BootWindow {
+  return window as unknown as BootWindow;
+}
+
+/** A successful (possibly late) boot owns the screen again: drop any timeout error panel. */
+function clearBootError(): void {
+  bootWindow().__darafshClearBootError?.();
+}
+
 /**
  * M6: the graceful error screen. Anything fatal during boot (a failed bundle, a boot exception)
  * shows a Persian panel with a retry button instead of a black screen. Past boot (the game's
  * READY event), errors are logged and the session stays alive.
  */
 function wireBootErrorHandling(): void {
-  const booted = () => (window as unknown as { __darafshBooted?: boolean }).__darafshBooted === true;
   const show = () => {
-    if (booted()) return;
-    document.getElementById('splash')?.classList.add('splash-hidden');
-    document.getElementById('error-screen')?.classList.add('error-visible');
+    if (bootWindow().__darafshBooted === true) return;
+    bootWindow().__darafshShowBootError?.();
   };
   // Real script/JS failures: element-level resource errors don't reach the window handler, and
   // the asset pipeline replaces anything missing with placeholders, so only JS errors are fatal.
@@ -86,7 +100,9 @@ async function start(): Promise<void> {
   });
   // The canvas's first frame replaces the DOM splash; from here the game owns the screen.
   game.events.once(Phaser.Core.Events.READY, () => {
-    (window as unknown as { __darafshBooted?: boolean }).__darafshBooted = true;
+    bootWindow().__darafshBooted = true;
+    // The timeout may have shown the error panel while this slow boot was still running.
+    clearBootError();
     dismissSplash();
   });
   // M6: watch the real frame rate — light effects by themselves on a weak phone.

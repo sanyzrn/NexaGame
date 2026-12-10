@@ -77,10 +77,18 @@
         text-align: center;
         padding: 32px;
         opacity: 0;
+        /* visibility (not just opacity) keeps the retry button out of the tab order and the
+           accessibility tree until a real boot failure shows this screen. */
+        visibility: hidden;
         pointer-events: none;
+        transition: opacity 0.3s ease, visibility 0s linear 0.3s;
+      }
+      #error-screen.error-visible {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
         transition: opacity 0.3s ease;
       }
-      #error-screen.error-visible { opacity: 1; pointer-events: auto; }
       #error-screen .title { font-size: 30px; font-weight: 800; }
       #error-screen .note { font-size: 15px; opacity: 0.75; line-height: 1.9; }
       #error-screen button {
@@ -96,6 +104,7 @@
         box-shadow: 0 4px 0 #8a6a2a;
       }
       #error-screen button:active { transform: translateY(2px); box-shadow: 0 2px 0 #8a6a2a; }
+      #error-screen button:focus-visible { outline: 3px solid #f3e2b8; outline-offset: 4px; }
     </style>
   </head>
   <body>
@@ -108,14 +117,22 @@
       <div class="sub">نبرد پهلوانان</div>
       <div class="bar"></div>
     </div>
-    <div id="error-screen">
-      <svg width="72" height="72" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
+    <div
+      id="error-screen"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="boot-error-title"
+      aria-describedby="boot-error-note"
+      aria-hidden="true"
+      inert
+    >
+      <svg width="72" height="72" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
         <path d="M6 3h3v27H6z" fill="#d9aa45" />
         <path d="M9 4h18l-4 7 4 7H9z" fill="#b3261e" />
       </svg>
-      <div class="title">میدان آماده نشد</div>
-      <div class="note">اتصال اینترنت را بررسی کن و دوباره تلاش کن.</div>
-      <button onclick="location.reload()">تلاش دوباره</button>
+      <div class="title" id="boot-error-title">میدان آماده نشد</div>
+      <div class="note" id="boot-error-note">اتصال اینترنت را بررسی کن و دوباره تلاش کن.</div>
+      <button id="boot-error-retry" type="button" onclick="location.reload()">تلاش دوباره</button>
     </div>
     <noscript>
       <div style="position:fixed;inset:0;background:#1a120c;color:#f3e2b8;display:flex;align-items:center;justify-content:center;font-family:system-ui,Tahoma,sans-serif;text-align:center;padding:24px;">
@@ -123,16 +140,38 @@
       </div>
     </noscript>
     <div id="game" dir="ltr"></div>
-    <!-- If the bundle never arrives (a stalled network), the splash gives way to the error screen. -->
+    <!-- If the bundle never arrives (a stalled network), the splash gives way to the error screen.
+         The game calls the clear hook on its first frame, so a late successful boot removes any
+         error screen the timeout already showed. -->
     <script>
-      setTimeout(function () {
-        if (!window.__darafshBooted) {
+      (function () {
+        window.__darafshShowBootError = function () {
+          if (window.__darafshBooted === true) return;
           var s = document.getElementById('splash');
           var e = document.getElementById('error-screen');
           if (s) s.className = 'splash-hidden';
-          if (e) e.className = 'error-visible';
-        }
-      }, 25000);
+          if (!e) return;
+          e.classList.add('error-visible');
+          e.removeAttribute('inert');
+          e.setAttribute('aria-hidden', 'false');
+          var b = e.querySelector('button');
+          if (b) b.focus();
+        };
+        window.__darafshClearBootError = function () {
+          if (window.__darafshBootTimer) {
+            clearTimeout(window.__darafshBootTimer);
+            window.__darafshBootTimer = 0;
+          }
+          var e = document.getElementById('error-screen');
+          if (!e) return;
+          var hadFocus = e.contains(document.activeElement);
+          e.classList.remove('error-visible');
+          e.setAttribute('inert', '');
+          e.setAttribute('aria-hidden', 'true');
+          if (hadFocus && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        };
+        window.__darafshBootTimer = setTimeout(window.__darafshShowBootError, 25000);
+      })();
     </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
