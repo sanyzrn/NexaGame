@@ -36,18 +36,44 @@ test('normal startup keeps the hidden retry screen out of the tab order', async 
   const pageErrors: string[] = [];
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
-  await page.goto('/?qa=1&perf=0');
-  await waitForTitle(page);
+  // Hold the bundle for a moment so the pre-boot splash is still on screen while the keyboard is
+  // probed. The hidden retry panel must stay unreachable before the game boots, not only after.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const holdBundle = async (route: Route) => {
+    await held;
+    await route.continue();
+  };
+  await page.route(BUNDLE, holdBundle);
+
+  await page.goto('/?qa=1&perf=0', { waitUntil: 'commit' });
 
   const screen = page.locator('#error-screen');
   const retry = page.locator('#boot-error-retry');
+  const splash = page.locator('#splash');
+
+  await expect(splash).toBeVisible();
+  await expect(screen).toBeHidden();
+  await expect(screen).toHaveAttribute('inert', '');
+  expect(await focusInsideErrorScreen(page)).toBe(false);
+
+  // Real Tab presses during the splash must never land on the invisible retry button.
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('Tab');
+    expect(await focusInsideErrorScreen(page), `Tab ${i + 1} during the splash focused the hidden retry screen`).toBe(false);
+  }
+  // The splash is still up, so these presses happened before the game booted.
+  await expect(splash).toBeVisible();
+
+  release();
+  await waitForTitle(page);
 
   await expect(screen).toBeHidden();
   await expect(screen).toHaveAttribute('aria-hidden', 'true');
   await expect(screen).toHaveAttribute('inert', '');
   await expect(retry).toBeHidden();
 
-  // Real Tab presses must never land on the invisible retry button.
+  // After the boot the retry button stays unreachable too.
   for (let i = 0; i < 4; i++) {
     await page.keyboard.press('Tab');
     expect(await focusInsideErrorScreen(page), `Tab ${i + 1} focused the hidden retry screen`).toBe(false);
