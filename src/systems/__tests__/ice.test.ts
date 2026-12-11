@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ERAS } from '../../data/eras';
 import { scheduleWave } from '../../data/waves';
-import { ICE_HEART, ICE_PILLAR, IceHeart, IcePillarCycle, icePillarRect, iceShotRule } from '../iceRules';
+import { ICE_HEART, ICE_PILLAR, IceHeart, IcePillarCycle, icePillarRect, iceShotRule, isOnBankSurface } from '../iceRules';
 
 describe('the frozen pillar (Gate of Gurganj)', () => {
   it('dwells at one socket, glides to the other, and alternates', () => {
@@ -47,6 +47,14 @@ describe('the frozen pillar (Gate of Gurganj)', () => {
     expect(b.x).toBeLessThan(centre);
     expect(b.x + b.w).toBeGreaterThan(centre);
     expect(a.x).not.toBe(b.x);
+  });
+
+  it('never tags a rebound that is not on the frozen pillar', () => {
+    const ice = icePillarRect(ICE_PILLAR.dockA);
+    expect(isOnBankSurface(ice.x + ice.w, ice.y + ice.h / 2, ice)).toBe(true);
+    expect(isOnBankSurface(306, 1046, ice)).toBe(false); // a real ordinary-pillar rebound
+    expect(isOnBankSurface(0, ice.y + ice.h / 2, ice)).toBe(false); // a wall
+    expect(isOnBankSurface(540, 900, null)).toBe(false); // another era
   });
 });
 

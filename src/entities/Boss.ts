@@ -1048,9 +1048,14 @@ export class Boss {
     const expose = this.weak.isOpen || (this.elephant && this.elephantCycle.exposed) || (this.seljuk && this.sandCycle.safe) ||
       (this.khwarazmian && this.iceHeart.exposed);
     if (expose && this.brain.fighting) {
+      // The ice aura starts at its brightest as the heart opens and fades with the window; the
+      // ink heart keeps its own timing. (The old shared alpha made the ice aura constant.)
+      const exposeAlpha = this.khwarazmian
+        ? 0.24 + 0.46 * (1 - this.iceHeart.progress)
+        : 0.22 + 0.5 * this.weak.progress;
       this.weakHalo.setVisible(true).setPosition(this.p.x, this.p.y)
         .setScale(base * (2.6 + 0.5 * Math.sin(this.t / 80)))
-        .setAlpha(0.22 + 0.5 * this.weak.progress);
+        .setAlpha(exposeAlpha);
     } else if (this.weakHalo.visible) {
       this.weakHalo.setVisible(false);
     }
@@ -1146,11 +1151,38 @@ export class Boss {
     const px = this.p.x;
     const py = this.p.y;
 
-    // The window is always marked by shape: a broken ring that snaps closed when sealed.
+    // The window is a broken seal, not a barrier: four arcs whose gaps widen as the shell gives
+    // way. A full ring would read as a shield the player must not shoot; the gaps read as a way in.
     const ring = r + 18 + (open ? 6 + 3 * pulse : 0);
-    g.lineStyle(5, 0xbfeaff, open ? 0.55 + 0.35 * pulse : warn ? 0.25 + 0.5 * k : 0.2);
-    g.strokeCircle(px, py, ring);
-    g.lineStyle(2, 0xffffff, open ? 0.5 : 0.16).strokeCircle(px, py, ring + 12);
+    const gap = open ? 0.72 + 0.12 * pulse : warn ? 0.1 + 0.34 * k : 0.08;
+    const ringA = open ? 0.34 + 0.16 * pulse : warn ? 0.25 + 0.5 * k : 0.2;
+    g.lineStyle(5, 0xbfeaff, ringA);
+    for (let i = 0; i < 4; i++) {
+      const a0 = (i * TAU) / 4 + gap;
+      const a1 = ((i + 1) * TAU) / 4 - gap;
+      g.beginPath().arc(px, py, ring, a0, a1).strokePath();
+    }
+    g.lineStyle(2, 0xffffff, open ? 0.22 : 0.16);
+    for (let i = 0; i < 4; i++) {
+      const a0 = (i * TAU) / 4 + gap + 0.12;
+      const a1 = ((i + 1) * TAU) / 4 - gap - 0.12;
+      g.beginPath().arc(px, py, ring + 12, a0, a1).strokePath();
+    }
+    if (open) {
+      // Four inward arrowheads in the gaps: the seal is open, and this is the way in.
+      for (let i = 0; i < 4; i++) {
+        const a = Math.PI / 4 + (i * TAU) / 4;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const tipX = px + ca * (ring - 8);
+        const tipY = py + sa * (ring - 8);
+        const baseX = px + ca * (ring + 12);
+        const baseY = py + sa * (ring + 12);
+        const nx = -sa * 10;
+        const ny = ca * 10;
+        g.fillStyle(0xe8ffff, 0.65 + 0.25 * pulse).fillTriangle(tipX, tipY, baseX + nx, baseY + ny, baseX - nx, baseY - ny);
+      }
+    }
 
     if (!open) {
       // The shell: a hex crystal over the heart. It cracks open in the thaw instead of snapping.

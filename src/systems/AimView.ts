@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
 import { BALANCE } from '../config/balance';
-import { COLORS, DEPTH } from '../config/display';
-import { rayCircle } from '../utils/geom';
+import { COLORS, DEPTH, FONT_FAMILY } from '../config/display';
+import { rayCircle, type AABB } from '../utils/geom';
 import type { AimSystem } from './AimSystem';
 import type { ArenaCollider } from './ArenaCollider';
+import { isOnBankSurface } from './iceRules';
 import type { LockOn, Target } from './ProjectileSystem';
 
 const MAX_DASHES = 90;
@@ -22,6 +23,8 @@ const BLOCKED = 0x9aa4b8;
 export class AimView {
   private readonly dashes: Phaser.GameObjects.Image[] = [];
   private readonly star: Phaser.GameObjects.Image;
+  /** «کمانه» at a ricochet off the frozen pillar: the moment the mechanic becomes legible. */
+  private readonly bankLabel: Phaser.GameObjects.Text;
   private readonly gfx: Phaser.GameObjects.Graphics;
   private readonly path: number[] = [];
   private march = 0;
@@ -38,11 +41,17 @@ export class AimView {
     private readonly collider: ArenaCollider,
     private readonly launch: { x: number; y: number },
     private readonly targets: () => readonly Target[],
+    /** The frozen pillar's live collision rect, or null outside the Khwarazmian era. */
+    private readonly bankSurface: () => AABB | null = () => null,
   ) {
     for (let i = 0; i < MAX_DASHES; i++) {
       this.dashes.push(scene.add.image(0, 0, 'fx_dash').setDepth(DEPTH.aim).setVisible(false));
     }
     this.star = scene.add.image(0, 0, 'fx_star').setDepth(DEPTH.aim + 1).setBlendMode(Phaser.BlendModes.ADD).setVisible(false);
+    this.bankLabel = scene.add.text(0, 0, 'کمانه', {
+      fontFamily: FONT_FAMILY, fontSize: '34px', fontStyle: '900', color: '#e8fbff',
+      rtl: true, stroke: '#06131e', strokeThickness: 6,
+    }).setOrigin(0.5).setDepth(DEPTH.aim + 3).setVisible(false);
     this.gfx = scene.add.graphics().setDepth(DEPTH.aim + 2);
   }
 
@@ -86,6 +95,33 @@ export class AimView {
         .setRotation(this.t / 300).setScale(0.8 + Math.sin(this.t / 90) * 0.12);
     } else {
       this.star.setVisible(false);
+    }
+
+    // A rebound off the frozen pillar names itself: the pillar is the bank surface, not a wall.
+    const banked = bouncePoint && this.bouncedOffPillar();
+    this.bankLabel.setVisible(!!banked);
+    if (banked) {
+      const bx = this.path[2];
+      const by = this.path[3];
+      this.bankLabel.setPosition(bx, by - 56).setAlpha(0.9 + 0.1 * Math.sin(this.t / 150));
+      // A small lacquer tag keeps the word readable on the bright ice.
+      const lw = Math.max(78, this.bankLabel.width + 28);
+      g.fillStyle(0x06131e, 0.66).fillRoundedRect(bx - lw / 2, by - 78, lw, 44, 12);
+      g.lineStyle(1, 0x9fd8f0, 0.4).strokeRoundedRect(bx - lw / 2, by - 78, lw, 44, 12);
+      const ix = bx - this.path[0];
+      const iy = by - this.path[1];
+      const il = Math.hypot(ix, iy) || 1;
+      const ox = (this.path[4] ?? bx) - bx;
+      const oy = (this.path[5] ?? by) - by;
+      const ol = Math.hypot(ox, oy) || 1;
+      // A short, thicker echo of the rebound, drawn exactly along the preview's two legs.
+      g.lineStyle(5, 0xdff6ff, 0.55).lineBetween(bx - (ix / il) * 30, by - (iy / il) * 30, bx, by);
+      g.lineStyle(5, 0xdff6ff, 0.7).lineBetween(bx, by, bx + (ox / ol) * 36, by + (oy / ol) * 36);
+      const hx = bx + (ox / ol) * 36;
+      const hy = by + (oy / ol) * 36;
+      const px = -(oy / ol) * 8;
+      const py = (ox / ol) * 8;
+      g.fillStyle(0xe8fbff, 0.85).fillTriangle(hx, hy, hx - (ox / ol) * 14 + px, hy - (oy / ol) * 14 + py, hx - (ox / ol) * 14 - px, hy - (oy / ol) * 14 - py);
     }
 
     if (lock) this.drawReticle(lock, golden, realMs);
@@ -205,8 +241,24 @@ export class AimView {
     for (let i = used; i < MAX_DASHES; i++) this.dashes[i].setVisible(false);
   }
 
+  /**
+   * The first bounce sits on the frozen pillar's collision footprint. The rect comes from the
+   * caller, never from `collider.pillars`: ordinary columns share that list and must stay untagged.
+   * `path.length > 4` also means an enemy that cuts the preview before the pillar hides the tag.
+   */
+  private bouncedOffPillar(): boolean {
+    if (this.path.length < 4) return false;
+    return isOnBankSurface(this.path[2], this.path[3], this.bankSurface());
+  }
+
+  /** The bank word is on screen (the mobile smoke test reads it). */
+  get bankOnPillar(): boolean {
+    return this.bankLabel.visible;
+  }
+
   private hideLine(): void {
     for (const d of this.dashes) if (d.visible) d.setVisible(false);
     this.star.setVisible(false);
+    this.bankLabel.setVisible(false);
   }
 }

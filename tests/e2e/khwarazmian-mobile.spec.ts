@@ -9,6 +9,7 @@ import { expect, test, type Page } from '@playwright/test';
  *
  * What this pins:
  * - the frozen pillar exists and holds still while the player aims (the preview is the flight);
+ * - a pillar rebound shows «کمانه» at the bend, and the heart-window chip names the phase;
  * - the ice heart's open window accepts a real bank shot off the side wall, and the boss reaches
  *   the finisher from it;
  * - the touch finisher carries the run to Result on Normal, with no campaign progress from QA.
@@ -122,6 +123,44 @@ test('Khwarazmian boss: the frozen pillar, a real bank shot, and the finisher re
   expect(chapter.pillar).toBeGreaterThan(0);
   expect(chapter.rect).not.toBeNull();
 
+  // The HUD fade is part of the input gate: wait until it is visible before touching the arena.
+  await page.waitForFunction(() => {
+    const hud = (window as unknown as { __game?: any }).__game?.scene.getScene('Hud');
+    return hud?.cameras.main.alpha > 0.9;
+  }, null, { timeout: 10_000 });
+
+  // Regression: an ordinary arena pillar is not the bank surface. A real touch on its shaft must
+  // produce a rebound, and the «کمانه» tag must stay hidden.
+  const ordinary = await page.evaluate(() => {
+    const ice = (window as unknown as { __ice: any }).__ice;
+    return (ice.ordinaryPillars() as { x: number; y: number; w: number; h: number }[])[0];
+  });
+  expect(ordinary).toBeTruthy();
+  const ordinaryPoint = await designToViewport(page, ordinary.x + ordinary.w / 2, ordinary.y + ordinary.h / 2);
+  await touch.start(ordinaryPoint.x, ordinaryPoint.y);
+  await page.waitForFunction(() => {
+    const gs = (window as unknown as { __game?: any }).__game?.scene.getScene('Game');
+    return gs?.aim.aiming === true;
+  }, null, { timeout: 5_000 });
+  await page.waitForTimeout(200);
+  const ordinaryBounce = await page.evaluate(() => {
+    const ice = (window as unknown as { __ice: any }).__ice;
+    const path: number[] = ice.aimPath();
+    const bx = path[2];
+    const by = path[3];
+    const rects = ice.ordinaryPillars() as { x: number; y: number; w: number; h: number }[];
+    return {
+      hint: ice.bankHint() as boolean,
+      bounces: path.length > 4,
+      onOrdinary: rects.some((r) => bx >= r.x - 8 && bx <= r.x + r.w + 8 && by >= r.y - 8 && by <= r.y + r.h + 8),
+    };
+  });
+  expect(ordinaryBounce.onOrdinary).toBe(true); // the preview really banked off an ordinary column
+  expect(ordinaryBounce.bounces).toBe(true);
+  expect(ordinaryBounce.hint).toBe(false);
+  await touch.end();
+  await page.waitForTimeout(350);
+
   // QA setup: skip the chapter's waves and bring the Frozen Div up. The fight itself is real.
   await page.evaluate(() => {
     const w = window as unknown as { __game: any };
@@ -144,8 +183,15 @@ test('Khwarazmian boss: the frozen pillar, a real bank shot, and the finisher re
     return gs?.boss.brain.state === 'phase1' && gs.aim.enabled === true;
   }, null, { timeout: 20_000 });
 
-  // The ice heart is sealed at first; the window only opens after the thaw.
+  // The ice heart is sealed at first; the window only opens after the thaw. The chip under the
+  // boss bar names the current phase, so the state is readable without watching the chest.
   expect(await page.evaluate(() => (window as unknown as { __ice: any }).__ice.open())).toBe(false);
+  const sealedCue = await page.evaluate(() => {
+    const ice = (window as unknown as { __ice: any }).__ice;
+    return { text: ice.cue() as string, visible: ice.cueVisible() as boolean };
+  });
+  expect(sealedCue.visible).toBe(true);
+  expect(sealedCue.text).toContain('قلب');
   // The bank line exists while the pillar rests at dock A; the window must still be open when the
   // arrow lands, so wait for a fresh open window and a resting pillar together.
   await page.waitForFunction(() => {
@@ -154,6 +200,12 @@ test('Khwarazmian boss: the frozen pillar, a real bank shot, and the finisher re
   }, null, { timeout: 90_000 });
   expect(await page.evaluate(() => (window as unknown as { __ice: any }).__ice.heart())).toBe('open');
   expect(await page.evaluate(() => (window as unknown as { __ice: any }).__ice.dock())).toBe(0);
+  const openCue = await page.evaluate(() => {
+    const ice = (window as unknown as { __ice: any }).__ice;
+    return { text: ice.cue() as string, visible: ice.cueVisible() as boolean };
+  });
+  expect(openCue.visible).toBe(true);
+  expect(openCue.text).toContain('باز');
 
   // One bank shot is the last hit before the finisher's floor.
   await page.evaluate(() => {
@@ -194,9 +246,10 @@ test('Khwarazmian boss: the frozen pillar, a real bank shot, and the finisher re
       t = Math.max(0, Math.min(1, t));
       minD = Math.min(minD, Math.hypot(x0 + dx * t - gem.x, y0 + dy * t - gem.y));
     }
-    return { x: ice.pillarX(), holding: ice.holding(), path, minD };
+    return { x: ice.pillarX(), holding: ice.holding(), path, minD, bankHint: ice.bankHint() as boolean };
   });
   expect(held.holding).toBe(true);
+  expect(held.bankHint).toBe(true); // the «کمانه» word sits at the pillar rebound
   expect(held.path.length).toBeGreaterThan(4); // it bounces
   expect(held.minD).toBeLessThan(40); // …and the preview reaches the heart
   await page.waitForTimeout(250);

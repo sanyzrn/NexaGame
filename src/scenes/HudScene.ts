@@ -12,6 +12,7 @@ import { ChainBadge } from '../ui/ChainBadge';
 import { ComboBadge } from '../ui/ComboBadge';
 import { GoldStream } from '../ui/GoldStream';
 import { BAR_INNER, GroupBar, PLATE_Y } from '../ui/GroupBar';
+import { IceCue } from '../ui/IceCue';
 import { Hearts } from '../ui/Hearts';
 import { PowerButton } from '../ui/PowerButton';
 import { RescueSpirit } from '../ui/RescueSpirit';
@@ -28,6 +29,8 @@ const GROUP_BAR_Y = 70;
 const PAUSE = { x: DESIGN_W - 84, y: 84 };
 /** The White Div's own bar during the fight, under the group bar. */
 const BOSS_BAR = { w: 520, y: 238 };
+/** The Frozen Div's heart window, a seal just under his bar. */
+const ICE_CUE = { y: BOSS_BAR.y + 136 };
 const TOAST_Y = 700;
 
 /** HUD depths (this scene only). */
@@ -69,6 +72,8 @@ export class HudScene extends Phaser.Scene {
   private toastShine!: Phaser.GameObjects.Image;
   /** The Seljuk caravan-wind cue (hidden in every other era). */
   private wind!: WindCue;
+  /** The Frozen Div's heart window (hidden in every other era). */
+  private iceCue!: IceCue;
   /** The run is over (the Result screen owns the screen). */
   private ended = false;
   private skip: Button | null = null;
@@ -133,6 +138,7 @@ export class HudScene extends Phaser.Scene {
     this.buildToast();
     this.buildTriple();
     this.wind = new WindCue(this, DESIGN_W - 160, DESIGN_H - 118, Z.top);
+    this.iceCue = new IceCue(this, DESIGN_W / 2, ICE_CUE.y, Z.top);
 
     // Safe areas: notches, and Telegram's own controls in fullscreen.
     const relayout = () => this.applySafeArea();
@@ -271,6 +277,7 @@ export class HudScene extends Phaser.Scene {
   endRun(): void {
     this.ended = true;
     this.wind.hide();
+    this.iceCue.hide();
     this.toasts.dismissAll();
     this.hideSkip();
     this.tweens.add({ targets: this.cameras.main, alpha: 0, duration: 500, delay: 200 });
@@ -392,6 +399,19 @@ export class HudScene extends Phaser.Scene {
 
   get sandCueVisible(): boolean {
     return this.wind?.visible ?? false;
+  }
+
+  /** The Frozen Div's heart window: null hides the cue (other eras, before the fight, after the run). */
+  setIce(phase: 'sealed' | 'thaw' | 'open' | null, progress = 0): void {
+    this.iceCue?.set(phase, progress);
+  }
+
+  get iceCueText(): string {
+    return this.iceCue?.text ?? '';
+  }
+
+  get iceCueVisible(): boolean {
+    return this.iceCue?.visible ?? false;
   }
 
   // ---------------------------------------------------------------- سه‌تیر charges
@@ -610,6 +630,7 @@ export class HudScene extends Phaser.Scene {
     this.sparks.update(ms);
     this.combo.update(ms);
     this.wind.update(ms);
+    this.iceCue?.update(ms);
     this.updateBossBar(ms);
   }
 
@@ -657,6 +678,7 @@ export class HudScene extends Phaser.Scene {
     this.safeBottom = bottom;
     this.power?.root.setY(FEEL.powers.button.y - bottom);
     this.wind?.relayout(bottom);
+    this.iceCue?.setY(ICE_CUE.y + top);
     this.skip?.setY(DESIGN_H - 90 - bottom);
     if (top === this.safeTop && this.pause.y === PAUSE.y + top) return;
     this.safeTop = top;
