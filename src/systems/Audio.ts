@@ -21,7 +21,16 @@ export class Audio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
-  private draw: { osc: OscillatorNode; filter: BiquadFilterNode; gain: GainNode } | null = null;
+  private draw: {
+    body: OscillatorNode;
+    edge: OscillatorNode;
+    bodyFilter: BiquadFilterNode;
+    friction: BiquadFilterNode;
+    frictionGain: GainNode;
+    shimmer: GainNode;
+    sources: (OscillatorNode | AudioBufferSourceNode)[];
+    gain: GainNode;
+  } | null = null;
   private hum: { oscs: OscillatorNode[]; gain: GainNode } | null = null;
   private choir: { oscs: OscillatorNode[]; gain: GainNode } | null = null;
   private _muted = storage.get(MUTE_KEY) === '1';
@@ -89,38 +98,101 @@ export class Audio {
   startDraw(): void {
     const ctx = this.ready();
     if (!ctx || this.draw) return;
-    const osc = ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.value = 70;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 500;
-    filter.Q.value = 6;
+    const t = ctx.currentTime;
+
+    // The bow is a hand's width from the phone: keep the whole bed quiet.
     const gain = ctx.createGain();
-    gain.gain.value = 0;
-    gain.gain.setTargetAtTime(0.05, ctx.currentTime, 0.05);
-    osc.connect(filter).connect(gain).connect(this.master!);
-    osc.start();
-    this.draw = { osc, filter, gain };
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.setTargetAtTime(0.05, t, 0.05);
+    gain.connect(this.master!);
+
+    // Wood and gut: a soft triangle body an octave above the lowest note, so a phone speaker still
+    // carries it, with a whisper of sawtooth edge for weight. Filtered low and without resonance, so
+    // the strain reads as a limb bending rather than a synth sweep.
+    const bodyFilter = ctx.createBiquadFilter();
+    bodyFilter.type = 'lowpass';
+    bodyFilter.frequency.value = 420;
+    bodyFilter.Q.value = 1.1;
+    const bodyGain = ctx.createGain();
+    bodyGain.gain.value = 0.3;
+    const edgeGain = ctx.createGain();
+    edgeGain.gain.value = 0.08;
+    const body = ctx.createOscillator();
+    body.type = 'triangle';
+    body.frequency.value = 176;
+    const edge = ctx.createOscillator();
+    edge.type = 'sawtooth';
+    edge.frequency.value = 88;
+    body.connect(bodyGain).connect(bodyFilter);
+    edge.connect(edgeGain).connect(bodyFilter);
+    bodyFilter.connect(gain);
+
+    // Bow hair on the string: band-passed noise with a slow stick-slip flutter. This is the part a
+    // small speaker can carry, so it sits in the 800-1500 Hz band.
+    const friction = ctx.createBiquadFilter();
+    friction.type = 'bandpass';
+    friction.frequency.value = 950;
+    friction.Q.value = 1.15;
+    const frictionGain = ctx.createGain();
+    frictionGain.gain.value = 0.4;
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noise;
+    noise.loop = true;
+    noise.connect(friction).connect(frictionGain).connect(gain);
+
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 7.5;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 0.06;
+    lfo.connect(lfoGain).connect(frictionGain.gain);
+
+    // Golden only: a soft sheen over the creak, not a second chime.
+    const shimmerOsc = ctx.createOscillator();
+    shimmerOsc.type = 'sine';
+    shimmerOsc.frequency.value = 1568;
+    const shimmer = ctx.createGain();
+    shimmer.gain.value = 0.0001;
+    shimmerOsc.connect(shimmer).connect(gain);
+
+    body.start(t);
+    edge.start(t);
+    noise.start(t);
+    lfo.start(t);
+    shimmerOsc.start(t);
+    this.draw = { body, edge, bodyFilter, friction, frictionGain, shimmer, sources: [body, edge, noise, lfo, shimmerOsc], gain };
   }
 
-  /** charge 0..1; golden brightens the tone. */
+  /** charge 0..1; golden brightens the creak and adds a sheen. */
   updateDraw(charge: number, golden: boolean): void {
     if (!this.draw || !this.ctx) return;
     const t = this.ctx.currentTime;
-    this.draw.osc.frequency.setTargetAtTime(70 + charge * 110, t, 0.03);
-    this.draw.filter.frequency.setTargetAtTime(golden ? 2600 : 450 + charge * 1100, t, 0.04);
-    this.draw.gain.gain.setTargetAtTime(golden ? 0.075 : 0.035 + charge * 0.03, t, 0.05);
+    const d = this.draw;
+    const pitch = 176 + charge * 44;
+    d.body.frequency.setTargetAtTime(pitch, t, 0.04);
+    d.edge.frequency.setTargetAtTime(pitch / 2, t, 0.04);
+    d.bodyFilter.frequency.setTargetAtTime(420 + charge * 380, t, 0.05);
+    d.friction.frequency.setTargetAtTime(950 + charge * 900 + (golden ? 180 : 0), t, 0.05);
+    d.frictionGain.gain.setTargetAtTime(golden ? 0.95 : 0.4 + charge * 0.5, t, 0.06);
+    d.gain.gain.setTargetAtTime(golden ? 0.1 : 0.06 + charge * 0.038, t, 0.06);
+    d.shimmer.gain.setTargetAtTime(golden ? 0.2 : 0.0001, t, 0.05);
   }
 
   stopDraw(): void {
-    if (!this.draw || !this.ctx) return;
-    const { osc, gain } = this.draw;
-    const t = this.ctx.currentTime;
-    gain.gain.cancelScheduledValues(t);
-    gain.gain.setTargetAtTime(0, t, 0.015);
-    osc.stop(t + 0.1);
+    if (!this.draw) return;
+    const d = this.draw;
     this.draw = null;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    d.gain.gain.cancelScheduledValues(t);
+    d.gain.gain.setTargetAtTime(0.0001, t, 0.015);
+    for (const node of d.sources) {
+      try {
+        node.stop(t + 0.12);
+      } catch {
+        /* already stopped */
+      }
+    }
   }
 
   // ---- Golden hum (soft rising tone while the golden window is open) ----
@@ -129,31 +201,57 @@ export class Audio {
     const ctx = this.ready();
     if (!ctx || this.hum) return;
     const t = ctx.currentTime;
+    const dur = durationMs / 1000;
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0, t);
-    gain.gain.linearRampToValueAtTime(0.07, t + 0.06);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.08, t + 0.045);
+    // The last 50 ms of the window fall away, so the cue tells the player it is closing.
+    gain.gain.setTargetAtTime(0.0001, t + Math.max(0.08, dur - 0.05), 0.02);
     gain.connect(this.master!);
-    const oscs = [220, 330.5, 440.8].map((f, i) => {
+    // A fifth and an octave over it: mid-range partials a small speaker can carry.
+    const parts: [number, number, OscillatorType][] = [[659.3, 0.5, 'triangle'], [987.8, 0.28, 'sine'], [1318.5, 0.09, 'sine']];
+    const oscs: OscillatorNode[] = [];
+    for (const [f, vol, type] of parts) {
       const osc = ctx.createOscillator();
-      osc.type = i === 0 ? 'triangle' : 'sine';
+      osc.type = type;
       osc.frequency.setValueAtTime(f, t);
-      osc.frequency.exponentialRampToValueAtTime(f * 1.5, t + durationMs / 1000);
+      osc.frequency.linearRampToValueAtTime(f * 1.04, t + dur);
       const g = ctx.createGain();
-      g.gain.value = i === 0 ? 1 : 0.35;
+      g.gain.value = vol;
       osc.connect(g).connect(gain);
       osc.start(t);
-      return osc;
-    });
+      osc.stop(t + dur + 0.3);
+      oscs.push(osc);
+    }
+    // A light tremolo keeps it shimmering instead of a flat test tone. It ends on its own even if
+    // the stop call never comes.
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.value = 8.5;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 0.06;
+    lfo.connect(lfoGain).connect(gain.gain);
+    lfo.start(t);
+    lfo.stop(t + dur + 0.3);
+    oscs.push(lfo);
     this.hum = { oscs, gain };
   }
 
   stopHum(): void {
-    if (!this.hum || !this.ctx) return;
-    const t = this.ctx.currentTime;
-    this.hum.gain.gain.cancelScheduledValues(t);
-    this.hum.gain.gain.setTargetAtTime(0, t, 0.03);
-    for (const o of this.hum.oscs) o.stop(t + 0.2);
+    if (!this.hum) return;
+    const hum = this.hum;
     this.hum = null;
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    hum.gain.gain.cancelScheduledValues(t);
+    hum.gain.gain.setTargetAtTime(0.0001, t, 0.02);
+    for (const o of hum.oscs) {
+      try {
+        o.stop(t + 0.2);
+      } catch {
+        /* already stopped */
+      }
+    }
   }
 
   // ---- Choir and nay (swells while the team finisher is charged) ----
@@ -221,8 +319,11 @@ export class Audio {
     const t = ctx.currentTime;
     switch (name) {
       case 'release':
-        this.noiseBurst(t, 0.14, 'bandpass', 3200, 500, 0.35 + 0.35 * intensity, 1.2);
-        this.tone(t, 'triangle', 240, 80, 0.09, 0.3);
+        // String off the fingers: a short snap, a woody thump behind it, then the arrow's air.
+        this.noiseBurst(t, 0.05, 'bandpass', 2600, 1400, 0.16 + 0.26 * intensity, 1.6);
+        this.tone(t, 'sine', 150, 70, 0.12, 0.2 + 0.26 * intensity);
+        this.tone(t, 'triangle', 320, 190, 0.06, 0.04 + 0.03 * intensity);
+        this.noiseBurst(t + 0.01, 0.18, 'bandpass', 1200, 500, 0.08 + 0.18 * intensity, 0.9);
         break;
       case 'hit':
         this.noiseBurst(t, 0.08, 'lowpass', 1400, 400, 0.45, 0.7);
@@ -251,9 +352,13 @@ export class Audio {
         this.noiseBurst(t, 0.05, 'bandpass', 1200, 700, 0.38, 1.8);
         break;
       case 'golden':
-        this.tone(t, 'sine', 1318, 1318, 0.55, 0.14);
-        this.tone(t, 'sine', 1976, 1976, 0.45, 0.09);
-        this.tone(t + 0.04, 'triangle', 2637, 2637, 0.25, 0.04);
+        // A warm two-note chime over a low body. Mid-range partials only: the small speaker carries
+        // them, and there is no 2.6 kHz edge to tire the ear over a long run.
+        this.tone(t, 'sine', 392, 392, 0.3, 0.1);
+        this.tone(t, 'triangle', 784, 784, 0.5, 0.2);
+        this.tone(t, 'sine', 786, 786, 0.45, 0.08);
+        this.tone(t + 0.055, 'triangle', 1175, 1175, 0.45, 0.13);
+        this.tone(t, 'sine', 1568, 1568, 0.35, 0.05);
         break;
       case 'ui':
         this.tone(t, 'sine', 740, 620, 0.06, 0.15);
