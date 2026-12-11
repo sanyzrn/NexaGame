@@ -156,6 +156,18 @@ export function icePillarRect(x: number, y = ICE_PILLAR.y): { x: number; y: numb
 }
 
 /**
+ * True when a preview rebound at (x, y) lies on the given bank surface. The surface is the frozen
+ * pillar's live rect only; `null` means this era has no bank surface. Ordinary pillars and walls
+ * are never passed here, so the «کمانه» tag cannot name them.
+ */
+export function isOnBankSurface(
+  x: number, y: number, rect: { x: number; y: number; w: number; h: number } | null, margin = 8,
+): boolean {
+  if (!rect) return false;
+  return x >= rect.x - margin && x <= rect.x + rect.w + margin && y >= rect.y - margin && y <= rect.y + rect.h + margin;
+}
+
+/**
  * The pillar's clock. It dwells at one socket, glides to the other, dwells again. `hold` freezes it
  * completely: the player's aim (and any arrow in flight) sees the pillar where the shot will meet it.
  */

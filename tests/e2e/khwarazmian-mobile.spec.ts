@@ -123,6 +123,44 @@ test('Khwarazmian boss: the frozen pillar, a real bank shot, and the finisher re
   expect(chapter.pillar).toBeGreaterThan(0);
   expect(chapter.rect).not.toBeNull();
 
+  // The HUD fade is part of the input gate: wait until it is visible before touching the arena.
+  await page.waitForFunction(() => {
+    const hud = (window as unknown as { __game?: any }).__game?.scene.getScene('Hud');
+    return hud?.cameras.main.alpha > 0.9;
+  }, null, { timeout: 10_000 });
+
+  // Regression: an ordinary arena pillar is not the bank surface. A real touch on its shaft must
+  // produce a rebound, and the «کمانه» tag must stay hidden.
+  const ordinary = await page.evaluate(() => {
+    const ice = (window as unknown as { __ice: any }).__ice;
+    return (ice.ordinaryPillars() as { x: number; y: number; w: number; h: number }[])[0];
+  });
+  expect(ordinary).toBeTruthy();
+  const ordinaryPoint = await designToViewport(page, ordinary.x + ordinary.w / 2, ordinary.y + ordinary.h / 2);
+  await touch.start(ordinaryPoint.x, ordinaryPoint.y);
+  await page.waitForFunction(() => {
+    const gs = (window as unknown as { __game?: any }).__game?.scene.getScene('Game');
+    return gs?.aim.aiming === true;
+  }, null, { timeout: 5_000 });
+  await page.waitForTimeout(200);
+  const ordinaryBounce = await page.evaluate(() => {
+    const ice = (window as unknown as { __ice: any }).__ice;
+    const path: number[] = ice.aimPath();
+    const bx = path[2];
+    const by = path[3];
+    const rects = ice.ordinaryPillars() as { x: number; y: number; w: number; h: number }[];
+    return {
+      hint: ice.bankHint() as boolean,
+      bounces: path.length > 4,
+      onOrdinary: rects.some((r) => bx >= r.x - 8 && bx <= r.x + r.w + 8 && by >= r.y - 8 && by <= r.y + r.h + 8),
+    };
+  });
+  expect(ordinaryBounce.onOrdinary).toBe(true); // the preview really banked off an ordinary column
+  expect(ordinaryBounce.bounces).toBe(true);
+  expect(ordinaryBounce.hint).toBe(false);
+  await touch.end();
+  await page.waitForTimeout(350);
+
   // QA setup: skip the chapter's waves and bring the Frozen Div up. The fight itself is real.
   await page.evaluate(() => {
     const w = window as unknown as { __game: any };

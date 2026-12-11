@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
 import { BALANCE } from '../config/balance';
 import { COLORS, DEPTH, FONT_FAMILY } from '../config/display';
-import { rayCircle } from '../utils/geom';
+import { rayCircle, type AABB } from '../utils/geom';
 import type { AimSystem } from './AimSystem';
 import type { ArenaCollider } from './ArenaCollider';
+import { isOnBankSurface } from './iceRules';
 import type { LockOn, Target } from './ProjectileSystem';
 
 const MAX_DASHES = 90;
@@ -40,6 +41,8 @@ export class AimView {
     private readonly collider: ArenaCollider,
     private readonly launch: { x: number; y: number },
     private readonly targets: () => readonly Target[],
+    /** The frozen pillar's live collision rect, or null outside the Khwarazmian era. */
+    private readonly bankSurface: () => AABB | null = () => null,
   ) {
     for (let i = 0; i < MAX_DASHES; i++) {
       this.dashes.push(scene.add.image(0, 0, 'fx_dash').setDepth(DEPTH.aim).setVisible(false));
@@ -238,13 +241,14 @@ export class AimView {
     for (let i = used; i < MAX_DASHES; i++) this.dashes[i].setVisible(false);
   }
 
-  /** The first bounce sits on the frozen pillar's collision footprint. */
+  /**
+   * The first bounce sits on the frozen pillar's collision footprint. The rect comes from the
+   * caller, never from `collider.pillars`: ordinary columns share that list and must stay untagged.
+   * `path.length > 4` also means an enemy that cuts the preview before the pillar hides the tag.
+   */
   private bouncedOffPillar(): boolean {
     if (this.path.length < 4) return false;
-    const x = this.path[2];
-    const y = this.path[3];
-    return this.collider.pillars.some((r) =>
-      x >= r.x - 8 && x <= r.x + r.w + 8 && y >= r.y - 8 && y <= r.y + r.h + 8);
+    return isOnBankSurface(this.path[2], this.path[3], this.bankSurface());
   }
 
   /** The bank word is on screen (the mobile smoke test reads it). */

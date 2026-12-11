@@ -422,7 +422,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       raiseChain: () => this.hud.group?.raiseChain(),
     });
     this.aim = new AimSystem(this, launch, (p) => hud.isPointerOverUi(p));
-    this.aimView = new AimView(this, this.aim, this.collider, launch, () => this.allTargets());
+    this.aimView = new AimView(this, this.aim, this.collider, launch, () => this.allTargets(), () => this.ice?.rect ?? null);
 
     // Pots on the floor: each hides something, rolled once per run.
     const loot = BALANCE.pots.loot;
@@ -1358,6 +1358,9 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       locked: () => this.ice?.locked ?? false,
       holding: () => this.ice?.holding ?? false,
       rect: () => (this.ice ? { x: this.ice.rect.x, y: this.ice.rect.y, w: this.ice.rect.w, h: this.ice.rect.h } : null),
+      ordinaryPillars: () => this.collider.pillars
+        .filter((r) => r !== this.ice?.rect)
+        .map((r) => ({ x: r.x, y: r.y, w: r.w, h: r.h })),
       heart: () => this.boss.icePhase,
       open: () => this.boss.iceOpen,
       openLeft: () => (this.boss.iceOpen ? this.boss.iceHeart.left : 0),
