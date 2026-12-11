@@ -120,6 +120,22 @@ export class IcePillar {
       g.lineStyle(6, 0xd8f6ff, 0.16 + 0.1 * pulse).lineBetween(r.x + 12, by, r.x + r.w - 12, by);
     }
 
+    // The bank rune: a frost arrow strikes the face and leaves at the mirror angle. It stays on
+    // the shaft after the one-time wave hint, so the pillar still reads as a ricochet surface.
+    const gy = top + r.h * 0.52;
+    const fx = r.x + r.w - 10;
+    const ga = 0.42 + 0.15 * pulse;
+    g.fillStyle(0x081a26, 0.46).fillCircle(r.x + r.w / 2, gy, 42);
+    g.lineStyle(2, 0xdff6ff, 0.32).strokeCircle(r.x + r.w / 2, gy, 42);
+    g.lineStyle(5, 0xe8fbff, ga).beginPath()
+      .moveTo(fx - 70, gy + 36)
+      .lineTo(fx, gy)
+      .lineTo(fx - 52, gy - 46)
+      .strokePath();
+    // The impact spark and a generous arrowhead: at phone scale the bent arrow must not read as a crack.
+    g.fillStyle(0xffffff, ga + 0.18).fillCircle(fx, gy, 5);
+    g.fillTriangle(fx - 52, gy - 46, fx - 31, gy - 40, fx - 44, gy - 23);
+
     // The chevron: the shape says which socket it is heading to, no colour needed.
     const dir = this.cycle.sliding ? (this.cycle.target === 1 ? 1 : -1) : 0;
     if (dir !== 0) {

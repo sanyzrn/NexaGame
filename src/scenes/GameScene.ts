@@ -920,6 +920,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       this.ward.aimThrough(this.hero.bowX, this.hero.bowY, aim.dirX, aim.dirY);
     }
     this.boss.update(dt);
+    this.updateIceCue();
     this.updateSand(dt, realMs);
     // The pillar holds still while a shot is being read or flown: the preview is the flight.
     this.ice?.update(realMs, aim.aiming || this.projectiles.activeCount > 0 || this.finisher !== null);
@@ -1334,6 +1335,18 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     };
   }
 
+  /**
+   * The heart-window chip follows the fight, not the waves: it appears with the boss and stays
+   * under his bar until the run ends. The phase word plus the phase clock is the mobile read;
+   * the arena's cracking shell and shards are the same state seen in the world.
+   */
+  private updateIceCue(): void {
+    if (!this.hud?.ready) return;
+    const on = this.era.id === 'khwarazmian' && this.reachedBoss && !this.boss.inIntro &&
+      this.boss.brain.fighting && !this.ended && !this.defeated;
+    this.hud.setIce(on ? this.boss.icePhase : null, this.boss.iceHeart.progress);
+  }
+
   /** Dev / `?qa=1`: the frozen pillar and heart, so the mobile smoke can read the bank window. */
   private exposeIceForTests(): void {
     if (!import.meta.env.DEV && !new URLSearchParams(window.location.search).has('qa')) return;
@@ -1348,6 +1361,9 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       heart: () => this.boss.icePhase,
       open: () => this.boss.iceOpen,
       openLeft: () => (this.boss.iceOpen ? this.boss.iceHeart.left : 0),
+      cue: () => this.hud?.iceCueText ?? '',
+      cueVisible: () => this.hud?.iceCueVisible ?? false,
+      bankHint: () => this.aimView.bankOnPillar,
       bankHits: () => this.iceBankHits,
       lastBank: () => this.boss.iceBankHit,
       bossState: () => this.boss.state,
