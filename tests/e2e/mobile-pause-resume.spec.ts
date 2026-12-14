@@ -149,6 +149,10 @@ test('Seljuk mobile: backgrounding a held touch opens pause once and the resume 
   const aim = await designToViewport(page, AIM_POINT.x, AIM_POINT.y);
   await touch.start(aim.x, aim.y);
   await page.waitForFunction(() => (window as any).__game.scene.getScene('Game').aim.aiming === true, null, { timeout: 5_000 });
+  // The shot count at the moment the app goes away: nothing after this may add to it until
+  // the player makes a fresh shot on purpose.
+  const held = await readRun(page);
+  expect(held.aiming).toBe(true);
 
   // Background the app while the finger is still down (twice: one real transition, one duplicate).
   await setVisibility(page, 'hidden');
@@ -185,7 +189,7 @@ test('Seljuk mobile: backgrounding a held touch opens pause once and the resume 
   expect(after.waveWaitLeft, 'the between-waves clock advanced while the pause menu was open').toBe(before.waveWaitLeft);
   expect(after.aiming, 'the stale held touch is still latched after backgrounding').toBe(false);
   expect(after.projectiles, 'lifting the old touch fired an arrow').toBe(0);
-  expect(after.shots, 'lifting the old touch counted a shot').toBe(before.shots);
+  expect(after.shots, 'lifting the old touch counted a shot').toBe(held.shots);
 
   // «ادامه» resumes the run, and a fresh touch must aim and shoot normally.
   await tapDesign(page, touch, RESUME_BUTTON.x, RESUME_BUTTON.y);
@@ -194,7 +198,9 @@ test('Seljuk mobile: backgrounding a held touch opens pause once and the resume 
     const g = w.__game;
     return g?.scene.isActive('Pause') === false && g.scene.isPaused('Game') === false;
   }, null, { timeout: 10_000 });
-  expect((await readRun(page)).aiming, 'the resumed run cannot accept a fresh touch').toBe(false);
+  const resumedBeforeTouch = await readRun(page);
+  expect(resumedBeforeTouch.aiming, 'the resumed run cannot accept a fresh touch').toBe(false);
+  expect(resumedBeforeTouch.shots, 'a shot was counted before the fresh touch').toBe(held.shots);
 
   await touch.start(aim.x, aim.y, 2);
   await page.waitForFunction(() => (window as any).__game.scene.getScene('Game').aim.aiming === true, null, { timeout: 5_000 });
@@ -206,6 +212,6 @@ test('Seljuk mobile: backgrounding a held touch opens pause once and the resume 
 
   const resumed = await readRun(page);
   expect(resumed.projectiles, 'the fresh touch after Resume did not shoot').toBeGreaterThan(0);
-  expect(resumed.shots).toBeGreaterThan(before.shots);
+  expect(resumed.shots, 'the fresh touch after Resume did not count exactly one shot').toBe(held.shots + 1);
   expect(pageErrors).toEqual([]);
 });
