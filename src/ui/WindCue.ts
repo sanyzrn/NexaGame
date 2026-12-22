@@ -23,13 +23,13 @@ export class WindCue {
 
   constructor(scene: Phaser.Scene, x: number, y: number, depth: number) {
     const bg = scene.add.graphics();
-    bg.fillStyle(0x0c1230, 0.9).fillRoundedRect(-140, -43, 280, 86, 24);
-    bg.lineStyle(3, 0xd9aa45, 0.85).strokeRoundedRect(-140, -43, 280, 86, 24);
-    bg.lineStyle(1, 0xfff0c0, 0.25).strokeRoundedRect(-134, -37, 268, 74, 20);
+    bg.fillStyle(0x0c1230, 0.9).fillRoundedRect(-160, -43, 320, 86, 24);
+    bg.lineStyle(3, 0xd9aa45, 0.85).strokeRoundedRect(-160, -43, 320, 86, 24);
+    bg.lineStyle(1, 0xfff0c0, 0.25).strokeRoundedRect(-154, -37, 308, 74, 20);
     this.vane = scene.add.graphics();
     this.pips = scene.add.graphics();
-    this.label = scene.add.text(112, -4, '', {
-      fontFamily: FONT_FAMILY, fontSize: '28px', fontStyle: '900', color: '#f6e7c8',
+    this.label = scene.add.text(114, -4, '', {
+      fontFamily: FONT_FAMILY, fontSize: '30px', fontStyle: '900', color: '#f6e7c8',
       rtl: true, stroke: '#1a0e04', strokeThickness: 4, align: 'right',
     }).setOrigin(1, 0.5);
     this.root = scene.add.container(x, y, [bg, this.vane, this.pips, this.label]).setDepth(depth).setVisible(false);
@@ -60,6 +60,8 @@ export class WindCue {
           : phase === 'gust' ? '#ffb080'
             : '#e8e0c8',
     );
+    if (this.label.width > 196) this.label.setScale(196 / this.label.width);
+    else this.label.setScale(1);
   }
 
   /** The visible word, for the QA smoke test (never colour-only). */
@@ -85,16 +87,16 @@ export class WindCue {
     const g = this.vane;
     g.clear();
     // A small brass vane: a ring, a long pointer and a tail feather.
-    g.fillStyle(0x1b2340, 1).fillCircle(-100, 0, 30);
-    g.lineStyle(3, 0xd9aa45, 0.9).strokeCircle(-100, 0, 30);
-    g.lineStyle(2, 0x6e5320, 0.9).strokeCircle(-100, 0, 22);
+    const cx = -122;
+    g.fillStyle(0x1b2340, 1).fillCircle(cx, 0, 30);
+    g.lineStyle(3, 0xd9aa45, 0.9).strokeCircle(cx, 0, 30);
+    g.lineStyle(2, 0x6e5320, 0.9).strokeCircle(cx, 0, 22);
 
     let angle = -Math.PI / 2;
     if (this.phase === 'warning') angle += Math.sin(this.t / 80) * (0.22 + 0.2 * this.strength);
     else if (this.phase === 'gust') angle += this.t * 0.01;
     else if (this.phase === 'settle') angle += (1 - this.progress) * 0.55;
 
-    const cx = -100;
     const dx = Math.cos(angle) * 24;
     const dy = Math.sin(angle) * 24;
     const tipX = cx + dx;
@@ -115,7 +117,7 @@ export class WindCue {
     p.clear();
     const lit = Math.round(this.strength * 3);
     for (let i = 0; i < 3; i++) {
-      const x = -40 + i * 18;
+      const x = -52 + i * 18;
       const y = 29;
       const r = 5;
       const pts = [{ x, y: y - r }, { x: x + r, y }, { x, y: y + r }, { x: x - r, y }];

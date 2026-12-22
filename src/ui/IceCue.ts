@@ -21,14 +21,14 @@ export class IceCue {
 
   constructor(private readonly scene: Phaser.Scene, x: number, y: number, depth: number) {
     const bg = scene.add.graphics();
-    bg.fillStyle(0x000000, 0.35).fillRoundedRect(-190, -40, 386, 86, 22);
-    bg.fillStyle(0x0c1230, 0.94).fillRoundedRect(-194, -44, 388, 88, 24);
-    bg.lineStyle(3, 0x9fd8f0, 0.8).strokeRoundedRect(-194, -44, 388, 88, 24);
-    bg.lineStyle(1, 0xfff0c0, 0.2).strokeRoundedRect(-188, -38, 376, 76, 20);
+    bg.fillStyle(0x000000, 0.35).fillRoundedRect(-214, -40, 440, 86, 26);
+    bg.fillStyle(0x0c1230, 0.94).fillRoundedRect(-220, -44, 440, 88, 28);
+    bg.lineStyle(3, 0x9fd8f0, 0.8).strokeRoundedRect(-220, -44, 440, 88, 28);
+    bg.lineStyle(1, 0xfff0c0, 0.2).strokeRoundedRect(-214, -38, 428, 76, 24);
     this.icon = scene.add.graphics();
     this.bar = scene.add.graphics();
-    this.label = scene.add.text(102, -8, '', {
-      fontFamily: FONT_FAMILY, fontSize: '27px', fontStyle: '900', color: '#cfeaf8',
+    this.label = scene.add.text(118, -8, '', {
+      fontFamily: FONT_FAMILY, fontSize: '30px', fontStyle: '900', color: '#cfeaf8',
       rtl: true, stroke: '#06131e', strokeThickness: 5, align: 'right',
     }).setOrigin(1, 0.5);
     this.root = scene.add.container(x, y, [bg, this.label, this.icon, this.bar]).setDepth(depth).setVisible(false);
@@ -56,6 +56,8 @@ export class IceCue {
       this.label
         .setText(phase === 'open' ? 'قلب باز — کمانه بزن!' : phase === 'thaw' ? 'قلب یخی: ترک می‌خورد' : 'قلب یخی: بسته')
         .setColor(phase === 'open' ? '#ffffff' : phase === 'thaw' ? '#e8fbff' : '#cfeaf8');
+      if (this.label.width > 336) this.label.setScale(336 / this.label.width);
+      else this.label.setScale(1);
     }
     this.progress = Phaser.Math.Clamp(progress, 0, 1);
   }
@@ -90,8 +92,8 @@ export class IceCue {
     this.label.setAlpha(open ? 0.82 + 0.18 * pulse : 1);
 
     const g = this.icon.clear();
-    const cx = 152;
-    const cy = -6;
+    const cx = 180;
+    const cy = -8;
     const r = 21 + (open ? 1.5 * pulse : 0);
     const hex = (rad: number): { x: number; y: number }[] => {
       const pts: { x: number; y: number }[] = [];
@@ -126,8 +128,8 @@ export class IceCue {
     }
 
     // The clock: filled from the right, RTL, through the current phase.
-    const w = 330;
-    const left = -166;
+    const w = 380;
+    const left = -190;
     const y = 28;
     const b = this.bar.clear();
     b.fillStyle(0x07121c, 0.85).fillRoundedRect(left, y - 4, w, 8, 4);

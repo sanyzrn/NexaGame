@@ -124,7 +124,11 @@ export class EraSelectScene extends Phaser.Scene {
       this.dragFrom = null;
       if (!d || d.moved) return;
       const i = this.cardAt(p.x, p.y - this.list.y);
-      if (i >= 0) this.tap(i);
+      if (i >= 0) {
+        const st = this.state(i);
+        if (st === 'current' || st === 'open') services.haptics.play('tick');
+        this.tap(i);
+      }
     });
     this.input.on(Phaser.Input.Events.POINTER_WHEEL, (_p: Phaser.Input.Pointer, _over: unknown, _dx: number, dy: number) => {
       this.vel = 0;
@@ -239,6 +243,7 @@ export class EraSelectScene extends Phaser.Scene {
     const c = this.list.getAt(i) as Phaser.GameObjects.Container;
     if (st === 'current') {
       services.audio.play('ui');
+      services.haptics.play('tick');
       this.close();
       return;
     }

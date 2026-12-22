@@ -181,6 +181,7 @@ export class TitleScene extends Phaser.Scene {
       emblem.setY(-20);
       name.setY(66);
       c.setInteractive({ useHandCursor: true });
+      c.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => services.haptics.play('tick'));
       c.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => this.pickSchool(school, true));
       this.tweens.add({ targets: c, alpha: 1, scale: 1, duration: 500, delay: 1250 + i * 90, ease: 'Back.easeOut' });
       this.schoolCards.push({ school, c, ring });
@@ -195,7 +196,8 @@ export class TitleScene extends Phaser.Scene {
 
   private pickSchool(school: School, byTap: boolean): void {
     if (this.started) return;
-    services.settings.setSchool(school);
+    // Only a real choice is saved: the first-paint default must not mark the school as chosen.
+    if (byTap) services.settings.setSchool(school);
     for (const card of this.schoolCards) {
       const on = card.school === school;
       this.tweens.killTweensOf([card.c, card.ring]);
@@ -538,6 +540,7 @@ export class TitleScene extends Phaser.Scene {
   private buildSound(top: number): void {
     const b = this.add.image(90, 90 + top, speakerTex(this, !services.audio.muted)).setInteractive({ useHandCursor: true }).setAlpha(0);
     this.tweens.add({ targets: b, alpha: 1, duration: 400, delay: 1300 });
+    b.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => services.haptics.play('tick'));
     b.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => {
       services.audio.unlock();
       services.audio.setMuted(!services.audio.muted);

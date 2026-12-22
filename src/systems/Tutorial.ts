@@ -71,11 +71,11 @@ export class Tutorial {
       }).setOrigin(0.5).setAlpha(0.4));
     });
     const dots = [115, -115].map((x) => scene.add.text(x, -8, '·', { fontFamily: FONT_FAMILY, fontSize: '46px', color: '#8a5a1a' }).setOrigin(0.5));
-    this.line = scene.add.text(0, -18, '', {
-      fontFamily: FONT_FAMILY, fontSize: '36px', fontStyle: '900', color: COLORS.inkCss, rtl: true,
+    this.line = scene.add.text(0, -20, '', {
+      fontFamily: FONT_FAMILY, fontSize: '38px', fontStyle: '900', color: COLORS.inkCss, rtl: true,
     }).setOrigin(0.5).setVisible(false);
     this.sub = scene.add.text(0, 30, '', {
-      fontFamily: FONT_FAMILY, fontSize: '28px', fontStyle: '900', color: '#8a4a06', rtl: true,
+      fontFamily: FONT_FAMILY, fontSize: '32px', fontStyle: '900', color: '#8a4a06', rtl: true,
     }).setOrigin(0.5).setVisible(false);
     this.caption = scene.add.container(540, CAPTION_Y, [paper, ...this.words, ...dots, this.line, this.sub])
       .setDepth(DEPTH.floorFx + 5).setAlpha(0).setScale(0.85);
@@ -270,7 +270,7 @@ export class Tutorial {
   }
 
   private say(line: string, sub = ''): void {
-    this.line.setText(line).setY(sub ? -18 : 0);
+    this.line.setText(line).setY(sub ? -20 : 0);
     this.sub.setText(sub);
     for (const t of [this.line, this.sub]) t.setScale(t.width > 680 ? 680 / t.width : 1);
     this.scene.tweens.add({ targets: this.caption, scale: { from: 1.06, to: 1 }, duration: 260, ease: 'Back.easeOut' });
@@ -290,6 +290,8 @@ export class Tutorial {
       onComplete: () => {
         t.destroy();
         this.busy = false;
+        // The scene may have shut down (restart, leaving the run) while the praise played.
+        if (!this.scene.sys.isActive()) return;
         if (this.step !== 'done') next();
       },
     });

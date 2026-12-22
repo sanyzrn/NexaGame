@@ -33,7 +33,14 @@ export class Button extends Phaser.GameObjects.Container {
     this.add([this.bg, this.label]);
     this.setSize(w, h).setInteractive({ useHandCursor: true });
 
-    this.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => this.press(true));
+    this.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => {
+      if (this.held) return;
+      // A pulsing button (the title's main call) must still sink under the finger: drop the idle
+      // scale tween first, or it would override the press on the next frame.
+      scene.tweens.killTweensOf(this);
+      services.haptics.play('tick');
+      this.press(true);
+    });
     this.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => this.press(false));
     this.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => {
       if (!this.held) return;
@@ -41,6 +48,7 @@ export class Button extends Phaser.GameObjects.Container {
       services.audio.unlock();
       services.audio.play('ui');
       services.haptics.play('tick');
+      scene.tweens.killTweensOf(this);
       scene.tweens.add({ targets: this, scale: { from: 1.06, to: 1 }, duration: 180, ease: 'Back.easeOut' });
       onClick();
     });

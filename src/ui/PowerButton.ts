@@ -37,11 +37,11 @@ export class PowerButton {
     this.ring = scene.add.graphics();
     this.emblem = scene.add.image(0, 0, schoolEmblemTex(scene, school)).setDisplaySize(B.r * 1.7, B.r * 1.7);
     this.label = scene.add.text(0, B.r + 22, 'آماده!', {
-      fontFamily: FONT_FAMILY, fontSize: '28px', fontStyle: '900', color: '#fff4d0', rtl: true, stroke: '#2a1204', strokeThickness: 6,
+      fontFamily: FONT_FAMILY, fontSize: '32px', fontStyle: '900', color: '#fff4d0', rtl: true, stroke: '#2a1204', strokeThickness: 6,
     }).setOrigin(0.5).setAlpha(0);
     // Explains itself when tapped early; anchored at the orb's left edge so it stays on screen.
     this.hint = scene.add.text(-B.r + 4, -B.r - 34, '', {
-      fontFamily: FONT_FAMILY, fontSize: '26px', fontStyle: '900', color: '#fff4d0', rtl: true, stroke: '#2a1204', strokeThickness: 6,
+      fontFamily: FONT_FAMILY, fontSize: '30px', fontStyle: '900', color: '#fff4d0', rtl: true, stroke: '#2a1204', strokeThickness: 6,
     }).setOrigin(0, 0.5).setAlpha(0);
     this.root = scene.add.container(B.x, B.y, [this.glow, this.rays, this.ring, this.emblem, this.label, this.hint]).setDepth(depth).setSize(B.r * 2, B.r * 2);
     // Container hit shapes are measured from its top-left corner (size 2r): the centre is (r, r).

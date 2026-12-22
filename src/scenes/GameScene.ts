@@ -54,6 +54,7 @@ import { completeEra, currentEra, isDirectEntry, isEraTestMode, unlockedIndex } 
 import { readStartParam } from '../services/links';
 import { WaveSystem, type WaveInfo } from '../systems/WaveSystem';
 import { DamageNumbers } from '../ui/DamageNumbers';
+import { BossGuide } from '../systems/bossGuide';
 import { Tutorial } from '../systems/Tutorial';
 import { finalize, epicLineFor, type RunStats } from '../systems/score';
 import { avatarColor, avatarTex } from '../ui/avatar';
@@ -181,6 +182,10 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
   private armorTipShown = false;
   /** The elephant's one-time hint, fired with its first wind-up. */
   private elephantHintShown = false;
+  /** First-run hints for the ward bosses (the White Div and kin), once per run. */
+  private readonly bossGuide = new BossGuide();
+  /** The tutorial just ended (not skipped): the next toast introduces the power orb. */
+  private powerIntroPending = false;
   /** The Seljuk caravan wind: waves use this clock, the Desert Giant carries its own. */
   private sand: SandCycle | null = null;
   private caravan: Caravan | null = null;
@@ -273,6 +278,8 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.testRun = isEraTestMode();
     this.armorTipShown = false;
     this.elephantHintShown = false;
+    this.bossGuide.reset();
+    this.powerIntroPending = false;
     this.sand = null;
     this.caravan = null;
     this.sandFx = null;
@@ -778,8 +785,9 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       spawnShield: (x, y) => this.waves.spawnOne('shield', x, y),
       showSkip: (cb) => this.hud.showSkip(cb),
       hideSkip: () => this.hud.hideSkip(),
-      onDone: () => {
+      onDone: (skipped) => {
         this.tutorial = null;
+        this.powerIntroPending = !skipped;
         this.startWaves();
       },
     });
@@ -801,6 +809,21 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       });
     }
     this.waves.start();
+    // A player who learned the bow by hand now meets the power orb: one short line, once, after
+    // the first wave banner has gone.
+    if (this.powerIntroPending) {
+      this.powerIntroPending = false;
+      this.time.delayedCall(4200, () => {
+        if (this.ended || this.defeated || this.reachedBoss) return;
+        this.hud.showToast('گوی قدرت', 'با ضربه‌های طلایی پُر می‌شود؛ پُر که شد، رویش بزن');
+      });
+    }
+  }
+
+  /** Shows a first-run boss hint once (see systems/bossGuide). */
+  private guideCue(kind: 'intro' | 'barrier' | 'blocked'): void {
+    const line = this.bossGuide.take(kind, this.era.id);
+    if (line) this.hud.showToast(line.title, line.sub);
   }
 
   /** The era's rule and the omen of the day bend the run (never break it). */
@@ -921,6 +944,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     }
     this.boss.update(dt);
     this.updateIceCue();
+    this.updateElephantCue();
     this.updateSand(dt, realMs);
     // The pillar holds still while a shot is being read or flown: the preview is the flight.
     this.ice?.update(realMs, aim.aiming || this.projectiles.activeCount > 0 || this.finisher !== null);
@@ -1063,6 +1087,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       this.collider.setTop(FIGHT_TOP);
       this.aim.enabled = !this.defeated;
       if (!this.testRun) services.settings.markBossIntroSeen();
+      this.guideCue('intro');
     });
     boss.onSummonStart.add(() => services.audio.play('summon'));
     boss.onSummon.add((n) => {
@@ -1112,6 +1137,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
         this.hud.setBossArmor(true);
         fx.ring(x, y, FEEL.boss.armor.color, 0.4, 3.2, 600);
         this.cameras.main.shake(260, 0.004, true);
+        this.guideCue('barrier');
         // Surprise: the Simorgh answers the barrier, once.
         if (FEEL.simorgh.enabled && !this.simorghDone) {
           this.simorghDone = true;
@@ -1227,6 +1253,8 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       case 'guard':
         break;
     }
+    // The HUD chip answers the phase in the same frame as the arrow that caused it.
+    this.updateElephantCue();
   }
 
   /**
@@ -1347,6 +1375,20 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.hud.setIce(on ? this.boss.icePhase : null, this.boss.iceHeart.progress);
   }
 
+  /** The War Elephant Div's barding cycle chip follows the fight, like the ice heart's seal. */
+  private updateElephantCue(): void {
+    if (!this.hud?.ready) return;
+    const on = this.era.id === 'ghaznavid' && this.reachedBoss && !this.boss.inIntro &&
+      this.boss.brain.fighting && !this.ended && !this.defeated;
+    if (!on) {
+      this.hud.setElephant(null);
+      return;
+    }
+    const phase = this.boss.elephantPhase;
+    const state = phase === 'windup' || phase === 'charge' ? 'open' : phase === 'crash' || phase === 'reel' ? 'flank' : 'guard';
+    this.hud.setElephant(state, this.boss.elephantCycle.phaseProgress);
+  }
+
   /** Dev / `?qa=1`: the frozen pillar and heart, so the mobile smoke can read the bank window. */
   private exposeIceForTests(): void {
     if (!import.meta.env.DEV && !new URLSearchParams(window.location.search).has('qa')) return;
@@ -1392,6 +1434,9 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       flank: () => this.boss?.elephantFlank ?? false,
       hintShown: () => this.elephantHintShown,
       cycle: () => this.boss?.elephantCycle.phaseLeft ?? 0,
+      cue: () => this.hud?.elephantCueText ?? '',
+      cueVisible: () => this.hud?.elephantCueVisible ?? false,
+      guideShown: () => this.bossGuide.wasShown('intro'),
     };
   }
 
@@ -1471,6 +1516,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
         fx.clang(e.x, e.y);
         audio.play('clang');
         if (this.era.id === 'samanid') this.ward?.armourTip();
+        else this.guideCue('blocked');
         return;
       }
       // A fire arrow burns the parchment off his ink heart: the only way through his armour.
