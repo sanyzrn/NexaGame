@@ -54,6 +54,7 @@ import { completeEra, currentEra, isDirectEntry, isEraTestMode, unlockedIndex } 
 import { readStartParam } from '../services/links';
 import { WaveSystem, type WaveInfo } from '../systems/WaveSystem';
 import { DamageNumbers } from '../ui/DamageNumbers';
+import { BossGuide } from '../systems/bossGuide';
 import { Tutorial } from '../systems/Tutorial';
 import { finalize, epicLineFor, type RunStats } from '../systems/score';
 import { avatarColor, avatarTex } from '../ui/avatar';
@@ -181,6 +182,10 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
   private armorTipShown = false;
   /** The elephant's one-time hint, fired with its first wind-up. */
   private elephantHintShown = false;
+  /** First-run hints for the ward bosses (the White Div and kin), once per run. */
+  private readonly bossGuide = new BossGuide();
+  /** The tutorial just ended (not skipped): the next toast introduces the power orb. */
+  private powerIntroPending = false;
   /** The Seljuk caravan wind: waves use this clock, the Desert Giant carries its own. */
   private sand: SandCycle | null = null;
   private caravan: Caravan | null = null;
@@ -273,6 +278,8 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.testRun = isEraTestMode();
     this.armorTipShown = false;
     this.elephantHintShown = false;
+    this.bossGuide.reset();
+    this.powerIntroPending = false;
     this.sand = null;
     this.caravan = null;
     this.sandFx = null;
@@ -755,7 +762,9 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       },
     });
     for (const e of this.embers) e.stop();
-    this.time.delayedCall(F.pushMs + F.flyMs * 0.55, () => this.hud.reveal(F.flyMs * 0.45));
+    // Tween-timed, not clock-timed: on a slow phone the clock runs behind the camera flight,
+    // which would start the tutorial while the HUD is still invisible.
+    this.hud.reveal(F.flyMs * 0.45, F.pushMs + F.flyMs * 0.55);
   }
 
   /** The run proper: the tutorial first (first play), then the waves. */
@@ -778,8 +787,9 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       spawnShield: (x, y) => this.waves.spawnOne('shield', x, y),
       showSkip: (cb) => this.hud.showSkip(cb),
       hideSkip: () => this.hud.hideSkip(),
-      onDone: () => {
+      onDone: (skipped) => {
         this.tutorial = null;
+        this.powerIntroPending = !skipped;
         this.startWaves();
       },
     });
@@ -792,15 +802,31 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       this.sandHintShown = false;
     }
     // Wave 1's job is the pillar: one line before the first shield arrives, so the bank read is
-    // taught before it is tested.
+    // taught before it is tested. Like every first-run hint it sits in the corner tip, never
+    // under the dotted aim line.
     if (this.era.id === 'khwarazmian' && !this.iceTeachShown) {
       this.iceTeachShown = true;
       this.time.delayedCall(2600, () => {
         if (this.ended || this.defeated) return;
-        this.hud.showToast('ستون یخ می‌لغزد', 'تیر از آن کمانه می‌کند — خط‌چین مسیر را پیش از رها کردن ببین');
+        this.hud.showGuide('ستون یخ می‌لغزد', 'تیر از آن کمانه می‌کند — خط‌چین مسیر را ببین');
       });
     }
     this.waves.start();
+    // A player who learned the bow by hand now meets the power orb: one short line, once, after
+    // the first wave banner has gone, with the orb ringed so the words have a place to point.
+    if (this.powerIntroPending) {
+      this.powerIntroPending = false;
+      this.time.delayedCall(4200, () => {
+        if (this.ended || this.defeated || this.reachedBoss) return;
+        this.hud.showGuide('گوی قدرت', 'با ضربه‌های طلایی پُر می‌شود؛ پُر که شد، رویش بزن', 'power');
+      });
+    }
+  }
+
+  /** Shows a first-run boss hint once (see systems/bossGuide). */
+  private guideCue(kind: 'intro' | 'barrier' | 'blocked'): void {
+    const line = this.bossGuide.take(kind, this.era.id);
+    if (line) this.hud.showGuide(line.title, line.sub);
   }
 
   /** The era's rule and the omen of the day bend the run (never break it). */
@@ -873,7 +899,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
         e.setPosition(src.x, src.y).setAlpha(glow * this.boss.silhouette);
       });
     }
-    if (this.pendingStart && this.hud.ready) {
+    if (this.pendingStart && this.hud.ready && this.hud.revealed) {
       this.pendingStart = false;
       this.startRun();
     }
@@ -921,6 +947,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     }
     this.boss.update(dt);
     this.updateIceCue();
+    this.updateElephantCue();
     this.updateSand(dt, realMs);
     // The pillar holds still while a shot is being read or flown: the preview is the flight.
     this.ice?.update(realMs, aim.aiming || this.projectiles.activeCount > 0 || this.finisher !== null);
@@ -1063,6 +1090,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       this.collider.setTop(FIGHT_TOP);
       this.aim.enabled = !this.defeated;
       if (!this.testRun) services.settings.markBossIntroSeen();
+      this.guideCue('intro');
     });
     boss.onSummonStart.add(() => services.audio.play('summon'));
     boss.onSummon.add((n) => {
@@ -1112,6 +1140,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
         this.hud.setBossArmor(true);
         fx.ring(x, y, FEEL.boss.armor.color, 0.4, 3.2, 600);
         this.cameras.main.shake(260, 0.004, true);
+        this.guideCue('barrier');
         // Surprise: the Simorgh answers the barrier, once.
         if (FEEL.simorgh.enabled && !this.simorghDone) {
           this.simorghDone = true;
@@ -1157,7 +1186,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       this.fx.ring(point.x, point.y, 0xbfeaff, 0.4, 3, 520);
       if (!this.iceThawTipShown) {
         this.iceThawTipShown = true;
-        this.hud.showToast('قلب یخی ترک برداشت', 'یک لحظه باز می‌شود — کمانه را از پیش ببین');
+        this.hud.showGuide('قلب یخی ترک برداشت', 'کمی بعد باز می‌شود — کمانه را از پیش ببین');
       }
       return;
     }
@@ -1165,6 +1194,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       // The thaw hint described the previous phase. Once the heart opens, only the open window's
       // cue stays on screen; a lingering "it will open in a moment" would contradict it.
       this.hud.clearToast();
+      this.hud.clearGuide();
       services.audio.play('barrierUp', 0.8);
       services.haptics.play('medium');
       this.fx.ring(point.x, point.y, 0x9fe8ff, 0.55, 5, 460);
@@ -1193,7 +1223,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
         this.fx.ring(point.x, point.y, 0xffd24a, 0.5, 3, 520);
         if (!this.elephantHintShown) {
           this.elephantHintShown = true;
-          this.hud.showToast('گردن پیل باز شد', 'تیر به گردن بزن تا به دیوار بکوبد');
+          this.hud.showGuide('گردن پیل باز شد', 'تیر به گردن بزن تا به دیوار بکوبد');
         }
         break;
       case 'charge':
@@ -1227,6 +1257,8 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       case 'guard':
         break;
     }
+    // The HUD chip answers the phase in the same frame as the arrow that caused it.
+    this.updateElephantCue();
   }
 
   /**
@@ -1266,7 +1298,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       case 'warning':
         if (!this.sandHintShown) {
           this.sandHintShown = true;
-          this.hud.showToast('بادِ کاروان می‌آید', 'در طوفان شن تیر کج می‌شود — در آرامش رها کن');
+          this.hud.showGuide('بادِ کاروان می‌آید', 'در طوفان شن تیر کج می‌شود — در آرامش رها کن');
         }
         services.audio.play('whoosh', 0.75);
         services.haptics.play('light');
@@ -1290,7 +1322,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       case 'warning':
         if (!this.bossSandHintShown) {
           this.bossSandHintShown = true;
-          this.hud.showToast('غول در شن فرو رفت', 'باد که خوابید، سینه‌اش را بزن');
+          this.hud.showGuide('غول در شن فرو رفت', 'باد که خوابید، سینه‌اش را بزن');
         }
         services.audio.play('whoosh', 0.8);
         services.haptics.play('light');
@@ -1347,6 +1379,20 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
     this.hud.setIce(on ? this.boss.icePhase : null, this.boss.iceHeart.progress);
   }
 
+  /** The War Elephant Div's barding cycle chip follows the fight, like the ice heart's seal. */
+  private updateElephantCue(): void {
+    if (!this.hud?.ready) return;
+    const on = this.era.id === 'ghaznavid' && this.reachedBoss && !this.boss.inIntro &&
+      this.boss.brain.fighting && !this.ended && !this.defeated;
+    if (!on) {
+      this.hud.setElephant(null);
+      return;
+    }
+    const phase = this.boss.elephantPhase;
+    const state = phase === 'windup' || phase === 'charge' ? 'open' : phase === 'crash' || phase === 'reel' ? 'flank' : 'guard';
+    this.hud.setElephant(state, this.boss.elephantCycle.phaseProgress);
+  }
+
   /** Dev / `?qa=1`: the frozen pillar and heart, so the mobile smoke can read the bank window. */
   private exposeIceForTests(): void {
     if (!import.meta.env.DEV && !new URLSearchParams(window.location.search).has('qa')) return;
@@ -1392,6 +1438,9 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       flank: () => this.boss?.elephantFlank ?? false,
       hintShown: () => this.elephantHintShown,
       cycle: () => this.boss?.elephantCycle.phaseLeft ?? 0,
+      cue: () => this.hud?.elephantCueText ?? '',
+      cueVisible: () => this.hud?.elephantCueVisible ?? false,
+      guideShown: () => this.bossGuide.wasShown('intro'),
     };
   }
 
@@ -1454,7 +1503,13 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
         audio.play('fireHit');
         haptics.play('medium');
       } else if (e.outcome === 'blocked') {
-        // Uncharged arrows bounce off the ward.
+        // Uncharged arrows bounce off the ward: the first one gets the short reminder. The
+        // Library has its own rule: a plain arrow only says that a fire arrow opens the heart.
+        if (this.era.id === 'samanid') {
+          if (!this.boss.weakOpen) this.ward?.armourTip();
+        } else {
+          this.guideCue('blocked');
+        }
         fx.clang(e.x, e.y);
         fx.shake('hit');
         audio.play('clang');
@@ -1470,7 +1525,12 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       if (e.outcome === 'blocked') {
         fx.clang(e.x, e.y);
         audio.play('clang');
-        if (this.era.id === 'samanid') this.ward?.armourTip();
+        if (this.era.id === 'samanid') {
+          // An arrow on his body (not the gem) while the heart is open would contradict the tip.
+          if (!this.boss.weakOpen) this.ward?.armourTip();
+        } else {
+          this.guideCue('blocked');
+        }
         return;
       }
       // A fire arrow burns the parchment off his ink heart: the only way through his armour.
@@ -1490,7 +1550,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
         // The open ink heart took the shot: make it unmistakable.
         fx.ring(e.x, e.y, 0xffb060, 5, 1, 420);
         fx.sparkleAt(e.x, e.y, 40);
-        this.hud.showToast('قلب جوهری سوخت', 'دیو مبهوت شد — فرصت را از دست نده');
+        this.hud.showGuide('قلب جوهری سوخت', 'دیو مبهوت شد — فرصت را از دست نده');
       }
       if (boss.iceBankHit) {
         // The Frozen Div's payoff: the bank shot landed in the open heart.
@@ -1503,7 +1563,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
         services.haptics.play('heavy');
         if (!this.iceBankTipShown) {
           this.iceBankTipShown = true;
-          this.hud.showToast('کمانه نشست', 'تیر کمانه‌ای سه برابر می‌زند — پنجره را طولانی می‌کند');
+          this.hud.showGuide('کمانه نشست', 'تیر کمانه‌ای سه برابر می‌زند — پنجره را طولانی می‌کند');
         }
       }
       if (big) {
@@ -1529,7 +1589,7 @@ export class GameScene extends Phaser.Scene implements EnemyHooks {
       if (t.armored && !this.armorTipShown) {
         this.armorTipShown = true;
         const ghaznavid = this.era.id === 'ghaznavid';
-        this.hud.showToast(
+        this.hud.showGuide(
           ghaznavid ? 'سپر آهنین' : 'زرهٔ ساسانی',
           ghaznavid ? 'تیر طلایی از آن می‌گذرد' : 'تا درخشش طلایی کمان نگه دار، بعد رها کن',
         );

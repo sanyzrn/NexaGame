@@ -28,6 +28,8 @@ export class PowerButton {
   private downAt = -1;
   private downX = 0;
   private downY = 0;
+  /** Milliseconds left of the first-run callout ring (the «گوی قدرت» tip points here). */
+  private calloutLeft = 0;
   private color = 0xffffff;
 
   constructor(private readonly scene: Phaser.Scene, depth: number, private school: School, private readonly onFire: () => void) {
@@ -37,11 +39,11 @@ export class PowerButton {
     this.ring = scene.add.graphics();
     this.emblem = scene.add.image(0, 0, schoolEmblemTex(scene, school)).setDisplaySize(B.r * 1.7, B.r * 1.7);
     this.label = scene.add.text(0, B.r + 22, 'آماده!', {
-      fontFamily: FONT_FAMILY, fontSize: '28px', fontStyle: '900', color: '#fff4d0', rtl: true, stroke: '#2a1204', strokeThickness: 6,
+      fontFamily: FONT_FAMILY, fontSize: '32px', fontStyle: '900', color: '#fff4d0', rtl: true, stroke: '#2a1204', strokeThickness: 6,
     }).setOrigin(0.5).setAlpha(0);
     // Explains itself when tapped early; anchored at the orb's left edge so it stays on screen.
     this.hint = scene.add.text(-B.r + 4, -B.r - 34, '', {
-      fontFamily: FONT_FAMILY, fontSize: '26px', fontStyle: '900', color: '#fff4d0', rtl: true, stroke: '#2a1204', strokeThickness: 6,
+      fontFamily: FONT_FAMILY, fontSize: '32px', fontStyle: '900', color: '#fff4d0', rtl: true, stroke: '#2a1204', strokeThickness: 6,
     }).setOrigin(0, 0.5).setAlpha(0);
     this.root = scene.add.container(B.x, B.y, [this.glow, this.rays, this.ring, this.emblem, this.label, this.hint]).setDepth(depth).setSize(B.r * 2, B.r * 2);
     // Container hit shapes are measured from its top-left corner (size 2r): the centre is (r, r).
@@ -72,9 +74,15 @@ export class PowerButton {
     this.value = v;
   }
 
+  /** Draws a breathing gold ring around the orb for `ms` (the first-run «گوی قدرت» tip). */
+  callout(ms: number): void {
+    this.calloutLeft = Math.max(0, ms);
+  }
+
   update(ms: number): void {
     const B = FEEL.powers.button;
     this.t += ms;
+    if (this.calloutLeft > 0) this.calloutLeft = Math.max(0, this.calloutLeft - ms);
     this.shown += (this.value - this.shown) * Math.min(1, ms / 180);
     const ready = this.value >= 1;
     if (ready && !this.ready) this.becameReady();
@@ -85,6 +93,13 @@ export class PowerButton {
     if (this.shown > 0.005) {
       g.lineStyle(10, ready ? 0xffe9a0 : this.color, 1);
       g.beginPath().arc(0, 0, B.r + 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, this.shown), false).strokePath();
+    }
+    if (this.calloutLeft > 0) {
+      // The first-run tip's pointer: two breathing rings around the orb, never over the arena.
+      const p = 0.5 + 0.5 * Math.sin(this.t / 190);
+      const grow = 14 + 8 * p;
+      g.lineStyle(5, 0xffe08a, 0.35 + 0.45 * p).strokeCircle(0, 0, B.r + grow);
+      g.lineStyle(2, 0xfff6d8, 0.25 + 0.35 * p).strokeCircle(0, 0, B.r + grow + 12);
     }
     const base = (B.r * 1.7) / this.emblem.width;
     if (ready) {

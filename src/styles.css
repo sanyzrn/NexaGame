@@ -24,6 +24,8 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
+  /* Mobile browsers and the Telegram Mini App: full dynamic viewport, no text autosizing. */
+  min-height: 100dvh;
   overflow: hidden;
   background: #1a120c;
   overscroll-behavior: none;
@@ -32,6 +34,8 @@ body {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 #game {

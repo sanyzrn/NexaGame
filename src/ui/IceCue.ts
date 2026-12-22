@@ -2,13 +2,18 @@ import Phaser from 'phaser';
 import { FONT_FAMILY } from '../config/display';
 import type { IcePhase } from '../systems/iceRules';
 
+const W = 480;
+const H = 100;
+
 /**
- * The Frozen Div's heart window: a small seal under his health bar.
+ * The Frozen Div's heart window: a chip at the bottom right, in the same slot as the caravan
+ * wind and the elephant barding, so the gem and the dotted bank line above it stay clear.
  *
  * The arena already cracks the shell and throws its shards, but both can be missed while the
  * finger is on the bow. This chip keeps the phase in one place: a hex seal that stays shut,
- * cracks, or breaks apart, the one word that matters («باز — کمانه بزن!») and a slim phase clock.
- * It is a status read, not a tutorial: it only appears once the Frozen Div is fighting.
+ * cracks, or breaks apart, the one word that matters («قلب باز — کمانه بزن!») and a slim phase
+ * clock. It is a status read, not a tutorial: it only appears once the Frozen Div is fighting.
+ * Sized for a 360 px phone: a 36 px label and a 480-wide chip keep the Persian word readable.
  */
 export class IceCue {
   readonly root: Phaser.GameObjects.Container;
@@ -21,14 +26,14 @@ export class IceCue {
 
   constructor(private readonly scene: Phaser.Scene, x: number, y: number, depth: number) {
     const bg = scene.add.graphics();
-    bg.fillStyle(0x000000, 0.35).fillRoundedRect(-190, -40, 386, 86, 22);
-    bg.fillStyle(0x0c1230, 0.94).fillRoundedRect(-194, -44, 388, 88, 24);
-    bg.lineStyle(3, 0x9fd8f0, 0.8).strokeRoundedRect(-194, -44, 388, 88, 24);
-    bg.lineStyle(1, 0xfff0c0, 0.2).strokeRoundedRect(-188, -38, 376, 76, 20);
+    bg.fillStyle(0x000000, 0.3).fillRoundedRect(-W / 2 + 5, -H / 2 + 8, W, H, 26);
+    bg.fillStyle(0x0c1230, 0.94).fillRoundedRect(-W / 2, -H / 2, W, H, 28);
+    bg.lineStyle(3, 0x9fd8f0, 0.8).strokeRoundedRect(-W / 2, -H / 2, W, H, 28);
+    bg.lineStyle(1, 0xfff0c0, 0.2).strokeRoundedRect(-W / 2 + 6, -H / 2 + 6, W - 12, H - 12, 22);
     this.icon = scene.add.graphics();
     this.bar = scene.add.graphics();
-    this.label = scene.add.text(102, -8, '', {
-      fontFamily: FONT_FAMILY, fontSize: '27px', fontStyle: '900', color: '#cfeaf8',
+    this.label = scene.add.text(148, -10, '', {
+      fontFamily: FONT_FAMILY, fontSize: '36px', fontStyle: '900', color: '#cfeaf8',
       rtl: true, stroke: '#06131e', strokeThickness: 5, align: 'right',
     }).setOrigin(1, 0.5);
     this.root = scene.add.container(x, y, [bg, this.label, this.icon, this.bar]).setDepth(depth).setVisible(false);
@@ -56,6 +61,8 @@ export class IceCue {
       this.label
         .setText(phase === 'open' ? 'قلب باز — کمانه بزن!' : phase === 'thaw' ? 'قلب یخی: ترک می‌خورد' : 'قلب یخی: بسته')
         .setColor(phase === 'open' ? '#ffffff' : phase === 'thaw' ? '#e8fbff' : '#cfeaf8');
+      if (this.label.width > 360) this.label.setScale(360 / this.label.width);
+      else this.label.setScale(1);
     }
     this.progress = Phaser.Math.Clamp(progress, 0, 1);
   }
@@ -74,7 +81,7 @@ export class IceCue {
     this.root.setVisible(false);
   }
 
-  /** Safe-area layout: keep the seal under the boss bar when a notch moves it down. */
+  /** Safe-area layout: keep the chip above a home bar. */
   setY(y: number): void {
     this.root.setY(y);
   }
@@ -90,9 +97,9 @@ export class IceCue {
     this.label.setAlpha(open ? 0.82 + 0.18 * pulse : 1);
 
     const g = this.icon.clear();
-    const cx = 152;
-    const cy = -6;
-    const r = 21 + (open ? 1.5 * pulse : 0);
+    const cx = 190;
+    const cy = -8;
+    const r = 23 + (open ? 1.5 * pulse : 0);
     const hex = (rad: number): { x: number; y: number }[] => {
       const pts: { x: number; y: number }[] = [];
       for (let i = 0; i < 6; i++) {
@@ -126,9 +133,9 @@ export class IceCue {
     }
 
     // The clock: filled from the right, RTL, through the current phase.
-    const w = 330;
-    const left = -166;
-    const y = 28;
+    const w = 436;
+    const left = -218;
+    const y = 33;
     const b = this.bar.clear();
     b.fillStyle(0x07121c, 0.85).fillRoundedRect(left, y - 4, w, 8, 4);
     b.lineStyle(1, 0x9fd8f0, 0.35).strokeRoundedRect(left, y - 4, w, 8, 4);

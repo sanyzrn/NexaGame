@@ -37,6 +37,8 @@ interface CueInfo {
   aimCooldown: number;
   hp: number;
   maxHp: number;
+  cueText: string;
+  cueVisible: boolean;
 }
 
 /** Real CDP touch events: the game sees a finger, not synthetic pointer objects. */
@@ -99,6 +101,8 @@ async function readCue(page: Page): Promise<CueInfo> {
       aimCooldown: gs.aim.cooldownLeft,
       hp: boss.brain.hp,
       maxHp: boss.brain.maxHp,
+      cueText: w.__elephant.cue() as string,
+      cueVisible: w.__elephant.cueVisible() as boolean,
     };
   });
 }
@@ -183,6 +187,9 @@ test('Ghaznavid boss: neck cue below the bar, flank opens, finisher reaches Resu
   expect(cue.cue.y).toBeLessThan(DESIGN.height);
   expect(cue.aimEnabled).toBe(true);
   expect(cue.aimCooldown).toBeLessThanOrEqual(0);
+  // The barding cue chip under the boss bar names the open neck in words, not only in glow.
+  expect(cue.cueVisible).toBe(true);
+  expect(cue.cueText).toContain('گردن');
 
   // Test setup: one real neck arrow will be the last hit that reaches the finisher trigger.
   await page.evaluate(() => {
@@ -213,6 +220,9 @@ test('Ghaznavid boss: neck cue below the bar, flank opens, finisher reaches Resu
   expect(flank.phase).toBe('crash');
   expect(flank.flank).toBe(true);
   expect(flank.open).toBe(false);
+  // The neck shot was the last hit before the finisher, so the HUD cue has handed over to it:
+  // the chip is hidden while the Arrow of Arash owns the screen.
+  expect(flank.cueVisible).toBe(false);
   // The real neck arrow did damage (and crossed the finisher threshold), it did not just change pose.
   expect(flank.hp).toBeLessThan(neck.hp);
 

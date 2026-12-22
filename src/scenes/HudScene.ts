@@ -11,7 +11,9 @@ import { Button } from '../ui/Button';
 import { ChainBadge } from '../ui/ChainBadge';
 import { ComboBadge } from '../ui/ComboBadge';
 import { GoldStream } from '../ui/GoldStream';
+import { GuideCue } from '../ui/GuideCue';
 import { BAR_INNER, GroupBar, PLATE_Y } from '../ui/GroupBar';
+import { ElephantCue } from '../ui/ElephantCue';
 import { IceCue } from '../ui/IceCue';
 import { Hearts } from '../ui/Hearts';
 import { PowerButton } from '../ui/PowerButton';
@@ -20,7 +22,7 @@ import { SparkFlight } from '../ui/SparkFlight';
 import { TeamToasts, type TeamGate } from '../ui/TeamToasts';
 import { WindCue } from '../ui/WindCue';
 import type { SandPhase } from '../systems/sandRules';
-import { UI, bannerTex, barFillTex, gradientText, shineTex } from '../ui/kit';
+import { UI, bannerTex, barFillTex, gradientText, schoolEmblemTex, shineTex } from '../ui/kit';
 import { faDigits, faMultiplier, faNum } from '../utils/fa';
 import type { GameScene } from './GameScene';
 
@@ -29,8 +31,8 @@ const GROUP_BAR_Y = 70;
 const PAUSE = { x: DESIGN_W - 84, y: 84 };
 /** The White Div's own bar during the fight, under the group bar. */
 const BOSS_BAR = { w: 520, y: 238 };
-/** The Frozen Div's heart window, a seal just under his bar. */
-const ICE_CUE = { y: BOSS_BAR.y + 136 };
+/** Bottom row (status chips and the guide tip): above a home bar, under the arena. */
+const CORNER_Y = DESIGN_H - 118;
 const TOAST_Y = 700;
 
 /** HUD depths (this scene only). */
@@ -74,6 +76,10 @@ export class HudScene extends Phaser.Scene {
   private wind!: WindCue;
   /** The Frozen Div's heart window (hidden in every other era). */
   private iceCue!: IceCue;
+  /** The War Elephant Div's barding cycle (hidden in every other era). */
+  private elephantCue!: ElephantCue;
+  /** First-run tips during a fight (bottom right, clear of the aim line). */
+  private guide!: GuideCue;
   /** The run is over (the Result screen owns the screen). */
   private ended = false;
   private skip: Button | null = null;
@@ -98,6 +104,8 @@ export class HudScene extends Phaser.Scene {
   private tripleLabel: Phaser.GameObjects.Text | null = null;
   /** Set at the end of create: the Game scene waits for it before starting the run. */
   ready = false;
+  /** The HUD has faded in for this run (the camera has landed). */
+  revealed = false;
 
   constructor() {
     super('Hud');
@@ -110,6 +118,7 @@ export class HudScene extends Phaser.Scene {
     this.skip = null;
     this.headline = null;
     this.playerGroupDamage = 0;
+    this.revealed = !data?.hidden;
     this.cameras.main.setAlpha(data?.hidden ? 0 : 1);
     this.bar = null;
     this.rescue = null;
@@ -137,8 +146,12 @@ export class HudScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-Q', () => this.power.fire());
     this.buildToast();
     this.buildTriple();
-    this.wind = new WindCue(this, DESIGN_W - 160, DESIGN_H - 118, Z.top);
-    this.iceCue = new IceCue(this, DESIGN_W / 2, ICE_CUE.y, Z.top);
+    this.wind = new WindCue(this, DESIGN_W - 16 - 190, CORNER_Y, Z.top);
+    // All three status chips share the bottom-right corner (the power orb owns the bottom left),
+    // so none of them sits on the gem, the open heart or the dotted aim line.
+    this.iceCue = new IceCue(this, DESIGN_W - 16 - 240, CORNER_Y, Z.top);
+    this.elephantCue = new ElephantCue(this, DESIGN_W - 16 - 240, CORNER_Y, Z.top);
+    this.guide = new GuideCue(this, Z.top);
 
     // Safe areas: notches, and Telegram's own controls in fullscreen.
     const relayout = () => this.applySafeArea();
@@ -166,7 +179,9 @@ export class HudScene extends Phaser.Scene {
   /** Lets the Game scene ignore touches that land on HUD buttons. */
   isPointerOverUi(pointer: Phaser.Input.Pointer): boolean {
     if (!this.sys.isActive() || !this.pause) return false;
-    return this.ended || this.cameras.main.alpha < 0.5 || this.input.hitTestPointer(pointer).length > 0;
+    // A faded-out HUD has no touchable buttons: a slow phone must be able to aim while the HUD
+    // is still fading in, so only a finished run or a real button under the finger blocks.
+    return this.ended || this.input.hitTestPointer(pointer).length > 0;
   }
 
   // ---------------------------------------------------------------- the group
@@ -268,9 +283,15 @@ export class HudScene extends Phaser.Scene {
     return this.playerGroupDamage;
   }
 
-  /** Fades the whole HUD in (the camera has flown into the arena). */
-  reveal(ms: number): void {
-    this.tweens.add({ targets: this.cameras.main, alpha: 1, duration: ms, ease: 'Sine.easeOut' });
+  /**
+   * Fades the whole HUD in (the camera has flown into the arena). Runs on tween time, like the
+   * camera flight itself, so the HUD is fully in when the flight lands even on a slow phone.
+   */
+  reveal(ms: number, delay = 0): void {
+    this.tweens.add({
+      targets: this.cameras.main, alpha: 1, duration: ms, delay, ease: 'Sine.easeOut',
+      onComplete: () => { this.revealed = true; },
+    });
   }
 
   /** The run is over: toasts leave, the HUD fades, the Result screen takes over. */
@@ -278,6 +299,9 @@ export class HudScene extends Phaser.Scene {
     this.ended = true;
     this.wind.hide();
     this.iceCue.hide();
+    this.elephantCue.hide();
+    this.guide.hide();
+    this.power.callout(0);
     this.toasts.dismissAll();
     this.hideSkip();
     this.tweens.add({ targets: this.cameras.main, alpha: 0, duration: 500, delay: 200 });
@@ -412,6 +436,73 @@ export class HudScene extends Phaser.Scene {
 
   get iceCueVisible(): boolean {
     return this.iceCue?.visible ?? false;
+  }
+
+  /** The War Elephant Div's barding cycle: null hides the cue (other eras, before the fight, after the run). */
+  setElephant(state: 'guard' | 'open' | 'flank' | null, progress = 0): void {
+    this.elephantCue?.set(state, progress);
+  }
+
+  get elephantCueText(): string {
+    return this.elephantCue?.text ?? '';
+  }
+
+  get elephantCueVisible(): boolean {
+    return this.elephantCue?.visible ?? false;
+  }
+
+  /**
+   * A first-run tip in the bottom-right corner (never under the aim line). `icon: 'power'` swaps
+   * the spark for the school emblem and adds the callout ring around the power orb.
+   */
+  showGuide(title: string, sub = '', icon: 'power' | null = null): void {
+    if (!this.guide) return;
+    const iconTex = icon === 'power' ? schoolEmblemTex(this, services.settings.school) : null;
+    this.guide.show(title, sub, iconTex, this.guideX(), (h) => this.guideY(h));
+    if (icon === 'power') this.power.callout(6800);
+  }
+
+  /** Drops the current tip (a phase that the tip described has passed). */
+  clearGuide(): void {
+    this.guide?.hide();
+  }
+
+  get guideVisible(): boolean {
+    return this.guide?.visible ?? false;
+  }
+
+  get guideTitle(): string {
+    return this.guide?.titleText ?? '';
+  }
+
+  get guideSub(): string {
+    return this.guide?.subText ?? '';
+  }
+
+  /** Box of the visible tip in design px (layout tests: on screen, clear of the aim line). */
+  get guideRect(): { x: number; y: number; w: number; h: number } | null {
+    return this.guide?.visible ? this.guide.rect : null;
+  }
+
+  private guideX(): number {
+    return DESIGN_W - 16 - GuideCue.W / 2;
+  }
+
+  /** Centre y for a tip of height `h`: on the bottom row, or above a chip that owns that row. */
+  private guideY(h: number): number {
+    const base = CORNER_Y - this.safeBottom;
+    const chip = this.wind?.visible || this.elephantCue?.visible || this.iceCue?.visible;
+    if (chip) return base - 54 - 12 - h / 2;
+    return Math.min(base, DESIGN_H - 16 - this.safeBottom - h / 2);
+  }
+
+  /** Keeps a live tip on its row when the safe area or a bottom chip changes. */
+  private applyGuideY(): void {
+    const g = this.guide;
+    if (!g?.active) return;
+    const x = this.guideX();
+    const y = this.guideY(g.height);
+    if (Math.abs(y - g.root.y) > 0.5 && !this.tweens.isTweening(g.root)) g.setAnchor(x, y);
   }
 
   // ---------------------------------------------------------------- سه‌تیر charges
@@ -631,6 +722,9 @@ export class HudScene extends Phaser.Scene {
     this.combo.update(ms);
     this.wind.update(ms);
     this.iceCue?.update(ms);
+    this.elephantCue?.update(ms);
+    this.guide?.update(ms);
+    this.applyGuideY();
     this.updateBossBar(ms);
   }
 
@@ -678,8 +772,10 @@ export class HudScene extends Phaser.Scene {
     this.safeBottom = bottom;
     this.power?.root.setY(FEEL.powers.button.y - bottom);
     this.wind?.relayout(bottom);
-    this.iceCue?.setY(ICE_CUE.y + top);
+    this.iceCue?.setY(CORNER_Y - bottom);
+    this.elephantCue?.setY(CORNER_Y - bottom);
     this.skip?.setY(DESIGN_H - 90 - bottom);
+    this.applyGuideY();
     if (top === this.safeTop && this.pause.y === PAUSE.y + top) return;
     this.safeTop = top;
     this.pause.setY(PAUSE.y + top);

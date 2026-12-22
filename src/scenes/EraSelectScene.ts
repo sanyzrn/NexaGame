@@ -239,6 +239,7 @@ export class EraSelectScene extends Phaser.Scene {
     const c = this.list.getAt(i) as Phaser.GameObjects.Container;
     if (st === 'current') {
       services.audio.play('ui');
+      services.haptics.play('tick');
       this.close();
       return;
     }
