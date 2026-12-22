@@ -9,12 +9,21 @@ const LABEL_COLOR: Record<ButtonVariant, { fill: string; stroke: string }> = {
   red: { fill: '#fff1e0', stroke: '#4a0806' },
 };
 
-/** Bevelled pill button (code-drawn art, Persian label, RTL) that sinks when pressed. */
+/**
+ * Bevelled pill button (code-drawn art, Persian label, RTL) that sinks when pressed.
+ *
+ * The press lives on an inner face (pill + label), while the button's own scale belongs to the
+ * scene: entrance, idle pulse and the "new era" glow keep running untouched under a finger. A
+ * cancelled touch (finger lifted off, outside the canvas, or the app losing focus) puts the face
+ * back to rest, and each press gives one haptic tick on touch-down, never a second on release.
+ */
 export class Button extends Phaser.GameObjects.Container {
+  private readonly face: Phaser.GameObjects.Container;
   private readonly bg: Phaser.GameObjects.Image;
   private readonly label: Phaser.GameObjects.Text;
   private readonly up: string;
   private readonly down: string;
+  private readonly cancel: () => void;
   private held = false;
 
   constructor(
@@ -30,27 +39,40 @@ export class Button extends Phaser.GameObjects.Container {
       fontFamily: FONT_FAMILY, fontSize: `${Math.round(h * 0.4)}px`, fontStyle: '900', color: c.fill, rtl: true,
       stroke: c.stroke, strokeThickness: 3,
     }).setOrigin(0.5);
-    this.add([this.bg, this.label]);
+    this.face = scene.add.container(0, 0, [this.bg, this.label]);
+    this.add(this.face);
     this.setSize(w, h).setInteractive({ useHandCursor: true });
 
     this.on(Phaser.Input.Events.GAMEOBJECT_POINTER_DOWN, () => {
       if (this.held) return;
-      // A pulsing button (the title's main call) must still sink under the finger: drop the idle
-      // scale tween first, or it would override the press on the next frame.
-      scene.tweens.killTweensOf(this);
       services.haptics.play('tick');
       this.press(true);
     });
-    this.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => this.press(false));
+    this.on(Phaser.Input.Events.GAMEOBJECT_POINTER_OUT, () => this.rest());
     this.on(Phaser.Input.Events.GAMEOBJECT_POINTER_UP, () => {
       if (!this.held) return;
-      this.press(false);
+      this.rest();
       services.audio.unlock();
       services.audio.play('ui');
-      services.haptics.play('tick');
-      scene.tweens.killTweensOf(this);
-      scene.tweens.add({ targets: this, scale: { from: 1.06, to: 1 }, duration: 180, ease: 'Back.easeOut' });
+      // Bounce the body only: the button's entrance / pulse tween on the container is never cut.
+      scene.tweens.killTweensOf(this.face);
+      scene.tweens.add({ targets: this.face, scale: { from: 1.06, to: 1 }, duration: 180, ease: 'Back.easeOut' });
       onClick();
+    });
+
+    // A touch can end without a pointer-up on the button: lifted outside the canvas, or cancelled
+    // by the system (a call, a swipe, the app losing focus). Return the button to its rest look.
+    this.cancel = () => this.rest();
+    scene.input.on(Phaser.Input.Events.POINTER_UP, this.cancel);
+    scene.input.on(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.cancel);
+    scene.input.on(Phaser.Input.Events.GAME_OUT, this.cancel);
+    this.once(Phaser.GameObjects.Events.DESTROY, () => {
+      if (scene.input) {
+        scene.input.off(Phaser.Input.Events.POINTER_UP, this.cancel);
+        scene.input.off(Phaser.Input.Events.POINTER_UP_OUTSIDE, this.cancel);
+        scene.input.off(Phaser.Input.Events.GAME_OUT, this.cancel);
+      }
+      scene.tweens.killTweensOf(this.face);
     });
     scene.add.existing(this);
   }
@@ -68,9 +90,16 @@ export class Button extends Phaser.GameObjects.Container {
 
   private press(down: boolean): void {
     this.held = down;
+    this.scene.tweens.killTweensOf(this.face);
     this.bg.setTexture(down ? this.down : this.up);
     this.label.setY(down ? 0 : -4);
-    this.setScale(down ? 0.97 : 1);
+    this.face.setScale(down ? 0.97 : 1);
+  }
+
+  /** Back to the unpressed look without firing the button (pointer out / touch cancelled). */
+  private rest(): void {
+    if (!this.held) return;
+    this.press(false);
   }
 }
 

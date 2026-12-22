@@ -74,7 +74,9 @@ async function eraWallButton(page: Page): Promise<{ x: number; y: number }> {
       }
     }
     if (!hit) throw new Error('The era-wall button is not on the title');
-    const button = hit.parentContainer ?? hit;
+    // Climb to the interactive Button container (the label sits inside the button's press face).
+    let button = hit;
+    while (button && !button.input) button = button.parentContainer;
     return { x: button.x, y: button.y };
   });
 }

@@ -22,6 +22,15 @@ interface TouchDriver {
   end: () => Promise<void>;
 }
 
+type Rect = { x: number; y: number; w: number; h: number };
+
+/** True when a HUD box covers the aim corridor above the bow (the dotted preview's first stretch). */
+function coversAimPath(r: Rect, bow: { x: number; y: number }): boolean {
+  const left = bow.x - 140;
+  const right = bow.x + 140;
+  return r.x < right && r.x + r.w > left && r.y < bow.y && r.y + r.h > 0;
+}
+
 async function createTouch(page: Page): Promise<TouchDriver> {
   const cdp = await page.context().newCDPSession(page);
   return {
@@ -226,12 +235,21 @@ test('First entry on 360×640 in a Telegram Mini App: title, tutorial, boss guid
     return gs?.boss.brain.state === 'phase1' && gs.aim.enabled === true && w.__elephant?.guideShown() === true;
   }, null, { timeout: 20_000 });
 
-  // First-run boss guide: the chest-gem line appears once the intro ends.
-  await page.waitForFunction(() => {
+  // First-run boss guide: the chest-gem line appears once the intro ends, in the corner tip
+  // (not the centre banner) so the dotted aim line to the gem stays visible.
+  const intro = await page.waitForFunction(() => {
     const w = window as unknown as { __game?: any };
     const hs = w.__game?.scene.getScene('Hud');
-    return hs?.toastTitle?.text === 'به نگین سینه بزن' && hs.toast.visible === true;
-  }, null, { timeout: 5_000 });
+    const gs = w.__game?.scene.getScene('Game');
+    if (hs?.guideVisible !== true || hs.guideTitle !== 'به نگین سینه بزن') return false;
+    return { title: hs.guideTitle as string, sub: hs.guideSub as string, rect: hs.guideRect as Rect, bow: { x: gs.hero.bowX as number, y: gs.hero.bowY as number } };
+  }, null, { timeout: 5_000 }).then((h) => h.jsonValue());
+  expect(intro.sub).toContain('دو برابر');
+  // The tip is on screen and stays below the bow: it never covers the aiming path.
+  expect(intro.rect.x).toBeGreaterThanOrEqual(0);
+  expect(intro.rect.x + intro.rect.w).toBeLessThanOrEqual(DESIGN.width);
+  expect(intro.rect.y + intro.rect.h).toBeLessThanOrEqual(DESIGN.height);
+  expect(coversAimPath(intro.rect, intro.bow)).toBe(false);
 
   // The 50% barrier forms: the second guide line says how to break the ward.
   await page.evaluate(() => {
@@ -246,10 +264,17 @@ test('First entry on 360×640 in a Telegram Mini App: title, tutorial, boss guid
     const gs = w.__game?.scene.getScene('Game');
     const hs = w.__game?.scene.getScene('Hud');
     if (gs?.boss.brain.state !== 'armor') return false;
-    const toast = { title: hs?.toastTitle?.text as string, visible: hs?.toast.visible as boolean, armor: hs?.barArmorOn as boolean };
-    return toast.title === 'سپر دیو بلند شد' && toast.visible && toast.armor ? toast : false;
+    if (!(hs?.guideVisible === true && hs.guideTitle === 'سپر دیو بلند شد' && hs.barArmorOn === true)) return false;
+    return {
+      title: hs.guideTitle as string, sub: hs.guideSub as string, rect: hs.guideRect as Rect,
+      armor: hs.barArmorOn as boolean, bow: { x: gs.hero.bowX as number, y: gs.hero.bowY as number },
+    };
   }, null, { timeout: 10_000 }).then((h) => h.jsonValue());
-  expect(barrier).toMatchObject({ title: 'سپر دیو بلند شد', visible: true, armor: true });
+  expect(barrier).toMatchObject({ title: 'سپر دیو بلند شد', armor: true });
+  // The barrier line names the real rule: a golden arrow passes, a golden gem hit stuns him.
+  expect(barrier.sub).toContain('طلایی');
+  expect(barrier.sub).toContain('نگین');
+  expect(coversAimPath(barrier.rect, barrier.bow)).toBe(false);
 
   expect(pageErrors).toEqual([]);
 });

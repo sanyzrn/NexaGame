@@ -137,8 +137,11 @@ test('the chapter button opens chapter selection with a real touch', async ({ pa
       if (Array.isArray(o.list)) o.list.forEach(walk);
     };
     walk(r.panel);
-    // The Button container holds the label; use the container's centre.
-    const button = hit?.parentContainer ?? hit;
+    // Climb to the interactive Button container (the label sits inside the button's press face):
+    // that container's centre is the touch target.
+    let button = hit;
+    while (button && !button.input) button = button.parentContainer;
+    if (!button) throw new Error('The chapter button is not on the result panel');
     return { x: button.x, y: button.y + r.panel.y };
   });
   const box = await page.locator('#game > canvas').boundingBox();

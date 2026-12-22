@@ -4,7 +4,7 @@ import type { LibraryLamps } from './LibraryLamps';
 import { SnuffClock } from './libraryRules';
 
 export interface WardHud {
-  showToast(title: string, sub?: string, variant?: string): void;
+  showGuide(title: string, sub?: string): void;
 }
 
 /**
@@ -90,6 +90,6 @@ export class BookWard {
     if (this.shown.has(kind) || this.quietMs > 0) return;
     this.shown.add(kind);
     this.quietMs = 2800;
-    this.deps.hud.showToast(title, sub);
+    this.deps.hud.showGuide(title, sub);
   }
 }

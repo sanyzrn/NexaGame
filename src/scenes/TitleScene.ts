@@ -210,9 +210,9 @@ export class TitleScene extends Phaser.Scene {
     else this.schoolLine.setScale(1);
     this.tweens.add({ targets: this.schoolLine, alpha: 1, duration: 260 });
     if (byTap) {
+      // The touch-down already gave the press tick: the pick itself answers with sound only.
       services.audio.unlock();
       services.audio.play(school === 'rostami' ? 'drum' : school === 'arashi' ? 'golden' : 'featherChime');
-      services.haptics.play('light');
     }
   }
 
@@ -545,7 +545,6 @@ export class TitleScene extends Phaser.Scene {
       services.audio.unlock();
       services.audio.setMuted(!services.audio.muted);
       services.audio.play('ui');
-      services.haptics.play('tick');
       b.setTexture(speakerTex(this, !services.audio.muted));
       this.tweens.add({ targets: b, scale: { from: 1.25, to: 1 }, duration: 260, ease: 'Back.easeOut' });
     });
